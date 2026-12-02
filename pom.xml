@@ -4,7 +4,7 @@
   <parent>
     <groupId>org.mycore</groupId>
     <artifactId>mycore-parent</artifactId>
-    <version>56</version>
+    <version>58</version>
   </parent>
   <groupId>org.mycore.xsonify</groupId>
   <artifactId>xsonify-parent</artifactId>

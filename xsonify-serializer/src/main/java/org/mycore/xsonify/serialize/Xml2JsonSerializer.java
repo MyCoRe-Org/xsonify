@@ -33,6 +33,7 @@ import org.mycore.xsonify.xsd.node.XsdSimpleType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -162,15 +163,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         throws SerializationException, XsdDetectorException, XsdAnyException {
         XmlElement xmlElement = context.xmlElement();
         if (hasPlainText(context)) {
-            XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = jsonPrimitiveDetector().detect(
-                XmlPath.of(xmlElement));
-            String text = xmlElement.getTextNormalized();
-            SerializationContext parentContext = context.parentContext();
-            switch (jsonPrimitive) {
-                case BOOLEAN -> parentContext.json().put(propertyName, Boolean.parseBoolean(text));
-                case NUMBER -> parentContext.json().put(propertyName, new BigDecimal(text));
-                case STRING -> parentContext.json().put(propertyName, getText(xmlElement));
-            }
+            context.parentContext().json().set(propertyName, toJsonValue(xmlElement));
             return null;
         }
         serializeElement(context);
@@ -181,14 +174,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         throws SerializationException, XsdDetectorException, XsdAnyException {
         XmlElement xmlElement = context.xmlElement();
         if (hasPlainText(context)) {
-            XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = jsonPrimitiveDetector().detect(
-                XmlPath.of(xmlElement));
-            String text = xmlElement.getTextNormalized();
-            switch (jsonPrimitive) {
-                case BOOLEAN -> jsonArray.add(Boolean.parseBoolean(text));
-                case NUMBER -> jsonArray.add(new BigDecimal(text));
-                case STRING -> jsonArray.add(getText(xmlElement));
-            }
+            jsonArray.add(toJsonValue(xmlElement));
             return;
         }
         serializeElement(context);
@@ -197,6 +183,52 @@ public class Xml2JsonSerializer extends SerializerBase {
 
     private String getText(XmlElement childElement) {
         return settings().normalizeText() ? childElement.getTextNormalized() : childElement.getText();
+    }
+
+    /**
+     * Converts the text of the given element to a JSON value, typed according to the schema.
+     */
+    private JsonNode toJsonValue(XmlElement element) throws XsdDetectorException {
+        XsdJsonPrimitiveDetector.JsonPrimitive primitive = jsonPrimitiveDetector().detect(XmlPath.of(element));
+        return toJsonValue(primitive, element.getTextNormalized(), getText(element));
+    }
+
+    /**
+     * Converts a text value to a JSON value of the given primitive type.
+     *
+     * <p>xs:boolean accepts {@code true}, {@code false}, {@code 1} and {@code 0}. Values that have no lossless JSON
+     * representation of the requested type, for example the xs:double values {@code INF}, {@code -INF} and
+     * {@code NaN}, or a value that does not match the type at all, are kept as JSON strings.</p>
+     *
+     * @param primitive      the detected primitive type, {@code null} is treated as string
+     * @param normalizedText the whitespace normalized text, used to parse booleans and numbers
+     * @param text           the text used for strings
+     * @return the JSON value
+     */
+    private static JsonNode toJsonValue(XsdJsonPrimitiveDetector.JsonPrimitive primitive, String normalizedText,
+        String text) {
+        JsonNodeFactory factory = MAPPER.getNodeFactory();
+        if (XsdJsonPrimitiveDetector.JsonPrimitive.BOOLEAN.equals(primitive)) {
+            switch (normalizedText) {
+                case "true", "1" -> {
+                    return factory.booleanNode(true);
+                }
+                case "false", "0" -> {
+                    return factory.booleanNode(false);
+                }
+                default -> {
+                    return factory.textNode(text);
+                }
+            }
+        }
+        if (XsdJsonPrimitiveDetector.JsonPrimitive.NUMBER.equals(primitive)) {
+            try {
+                return factory.numberNode(new BigDecimal(normalizedText));
+            } catch (NumberFormatException notANumber) {
+                return factory.textNode(text);
+            }
+        }
+        return factory.textNode(text);
     }
 
     private String getName(SerializationContext context) throws XsdDetectorException {
@@ -228,13 +260,15 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private boolean useArray(List<SerializationContext> childContextList) throws XsdDetectorException {
+        // multiple siblings with the same name can only be represented as array. This also covers elements the
+        // schema can't describe (e.g. content of xs:any), otherwise all but the first sibling would be lost.
+        if (childContextList.size() > 1) {
+            return true;
+        }
         if (this.repeatableElementDetector() != null) {
             return this.repeatableElementDetector().detect(childContextList.get(0).xmlElement());
         }
-        if (SerializerSettings.JsonStructure.ENFORCE_ARRAY.equals(settings().jsonStructure())) {
-            return true;
-        }
-        return childContextList.size() > 1;
+        return SerializerSettings.JsonStructure.ENFORCE_ARRAY.equals(settings().jsonStructure());
     }
 
     private boolean hasPlainText(SerializationContext context) throws SerializationException {
@@ -275,6 +309,10 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private boolean isSimpleType(SerializationContext context) throws SerializationException {
+        if (context.xsdElement() == null) {
+            // no schema definition available (e.g. content of xs:any) -> the type is unknown
+            return false;
+        }
         XsdElement xsdElement = context.xsdElement().getReferenceOrSelf();
         // check @type
         String type = xsdElement.getElement().getAttribute("type", XmlNamespace.EMPTY.uri());
@@ -295,6 +333,10 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private boolean useIndex(SerializationContext context) throws XsdDetectorException {
+        if (context.xsdElement() == null) {
+            // no schema definition available (e.g. content of xs:any) -> no xs:sequence to preserve
+            return false;
+        }
         boolean hasSequence = context.xsdElement().has(XsdSequence.class, XsdElement.CONTAINER_NODES);
         if (!hasSequence) {
             return false;
@@ -325,14 +367,7 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private void handleText(SerializationContext context) throws XsdDetectorException {
-        XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = jsonPrimitiveDetector().detect(
-            XmlPath.of(context.xmlElement()));
-        String text = context.xmlElement().getTextNormalized();
-        switch (jsonPrimitive) {
-            case BOOLEAN -> context.json().put(style().textKey(), Boolean.parseBoolean(text));
-            case NUMBER -> context.json().put(style().textKey(), new BigDecimal(text));
-            case STRING -> context.json().put(style().textKey(), getText(context.xmlElement()));
-        }
+        context.json().set(style().textKey(), toJsonValue(context.xmlElement()));
     }
 
     private boolean isChildOfXsAny(XmlElement element) {
@@ -365,11 +400,7 @@ public class Xml2JsonSerializer extends SerializerBase {
             return;
         }
         XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = jsonPrimitiveDetector().detect(XmlPath.of(attribute));
-        switch (jsonPrimitive) {
-            case BOOLEAN -> json.put(attributeName, Boolean.parseBoolean(attributeValue));
-            case NUMBER -> json.put(attributeName, new BigDecimal(attributeValue));
-            case STRING -> json.put(attributeName, attributeValue);
-        }
+        json.set(attributeName, toJsonValue(jsonPrimitive, attributeValue.trim(), attributeValue));
     }
 
     private void handleMixedContent(SerializationContext context)
