@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
@@ -293,6 +294,10 @@ public class Xml2JsonSerializer extends SerializerBase {
         if (element.hasElements() || element.hasAttributes()) {
             return false;
         }
+        // the topmost xs:any element carries its namespace declaration (see handleNamespaceDeclaration)
+        if (context.isXsAnyContentRoot() && !NamespaceDeclaration.OMIT.equals(settings().namespaceDeclaration())) {
+            return false;
+        }
         // check namespaces
         if (element.getNamespacesIntroduced().isEmpty()) {
             return true;
@@ -305,7 +310,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         if (NamespaceDeclaration.ADD.equals(namespaceDeclaration)) {
             return false;
         }
-        return !isChildOfXsAny(element);
+        return !context.isXsAnyContent();
     }
 
     private boolean isSimpleType(SerializationContext context) throws SerializationException {
@@ -355,28 +360,22 @@ public class Xml2JsonSerializer extends SerializerBase {
     private void handleNamespaceDeclaration(SerializationContext context) {
         NamespaceDeclaration namespaceDeclaration = settings().namespaceDeclaration();
         if (NamespaceDeclaration.OMIT.equals(namespaceDeclaration) ||
-            (NamespaceDeclaration.ADD_IF_XS_ANY.equals(namespaceDeclaration) && !isChildOfXsAny(
-                context.xmlElement()))) {
+            (NamespaceDeclaration.ADD_IF_XS_ANY.equals(namespaceDeclaration) && !context.isXsAnyContent())) {
             return;
         }
         // introduced namespaces
-        context.xmlElement()
-            .getNamespacesIntroduced()
-            .values()
-            .forEach(ns -> context.json().put(getXmlnsPrefix(context, ns), ns.uri()));
+        Map<String, XmlNamespace> namespaces = new LinkedHashMap<>(context.xmlElement().getNamespacesIntroduced());
+        // The namespace of xs:any content can't be derived from the schema. Declare it on the topmost xs:any element,
+        // even if it is inherited from an ancestor, otherwise it would be lost.
+        if (context.isXsAnyContentRoot()) {
+            XmlNamespace elementNamespace = context.getNamespace();
+            namespaces.putIfAbsent(elementNamespace.prefix(), elementNamespace);
+        }
+        namespaces.values().forEach(ns -> context.json().put(getXmlnsPrefix(context, ns), ns.uri()));
     }
 
     private void handleText(SerializationContext context) throws XsdDetectorException {
         context.json().set(style().textKey(), toJsonValue(context.xmlElement()));
-    }
-
-    private boolean isChildOfXsAny(XmlElement element) {
-        XmlElement parent = element.getParent();
-        if (parent == null) {
-            return false;
-        }
-        XsdElement parentXsdNode = xsd().getNamedNode(XsdElement.class, parent.getExpandedName());
-        return parentXsdNode != null && parentXsdNode.hasAny();
     }
 
     private void handleAttributes(SerializationContext context) throws XsdDetectorException {
@@ -396,7 +395,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         FixedAttributeHandling fixedAttributeHandling = settings().fixedAttributeHandling();
         if ((FixedAttributeHandling.OMIT_FULLY.equals(fixedAttributeHandling) ||
             FixedAttributeHandling.OMIT_IN_JSON.equals(fixedAttributeHandling))
-            && xsdAttribute != null && xsdAttribute.hasFixedValue()) {
+            && xsdAttribute != null && xsdAttribute.getEffectiveFixedValue() != null) {
             return;
         }
         XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = jsonPrimitiveDetector().detect(XmlPath.of(attribute));
@@ -525,6 +524,22 @@ public class Xml2JsonSerializer extends SerializerBase {
 
         public XmlNamespace getNamespace() {
             return xmlElement.getNamespace();
+        }
+
+        /**
+         * Content of xs:any has no xsd definition.
+         *
+         * @return true if this element is part of xs:any content, at any depth
+         */
+        public boolean isXsAnyContent() {
+            return xsdElement == null && parent != null;
+        }
+
+        /**
+         * @return true if this element is the topmost element of xs:any content
+         */
+        public boolean isXsAnyContentRoot() {
+            return isXsAnyContent() && !parent.isXsAnyContent();
         }
 
         public Integer getPositionInParent() {

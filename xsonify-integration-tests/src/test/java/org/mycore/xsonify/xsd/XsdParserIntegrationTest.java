@@ -74,13 +74,13 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
         // - includes includeTestA
         // - includes includeTestB
         // - includes sameNameTestA
-        assertEquals(108, counter.get(XsdElement.TYPE).get());
-        assertEquals(33, counter.get(XsdComplexType.TYPE).get());
+        assertEquals(110, counter.get(XsdElement.TYPE).get());
+        assertEquals(34, counter.get(XsdComplexType.TYPE).get());
         assertEquals(0, counter.get(XsdSimpleType.TYPE).get());
         assertEquals(6, counter.get(XsdGroup.TYPE).get());
         assertEquals(0, counter.get(XsdAll.TYPE).get());
         assertEquals(29, counter.get(XsdChoice.TYPE).get());
-        assertEquals(5, counter.get(XsdSequence.TYPE).get());
+        assertEquals(6, counter.get(XsdSequence.TYPE).get());
         assertEquals(5, counter.get(XsdComplexContent.TYPE).get());
         assertEquals(0, counter.get(XsdSimpleContent.TYPE).get());
         assertEquals(2, counter.get(XsdRestriction.TYPE).get());
@@ -98,8 +98,8 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
         // - includes includeTestA
         // - includes includeTestB
         // - includes sameNameTestB
-        assertEquals(108, counter.get(XsdElement.TYPE).get());
-        assertEquals(33, counter.get(XsdComplexType.TYPE).get());
+        assertEquals(110, counter.get(XsdElement.TYPE).get());
+        assertEquals(34, counter.get(XsdComplexType.TYPE).get());
         assertEquals(6, counter.get(XsdGroup.TYPE).get());
         assertEquals(29, counter.get(XsdChoice.TYPE).get());
     }

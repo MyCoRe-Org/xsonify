@@ -120,6 +120,21 @@ public class XsdAttribute extends XsdNode implements XsdReferenceable<XsdAttribu
     }
 
     /**
+     * Gets the fixed value that applies to this attribute. A fixed value can be declared on an attribute reference
+     * ({@code <xs:attribute ref="xlink:type" fixed="simple"/>}) or on the referenced attribute declaration. The value
+     * of the reference takes precedence.
+     *
+     * @return The applicable fixed value, or {@code null} if neither this attribute nor its reference has one.
+     */
+    public String getEffectiveFixedValue() {
+        if (fixedValue != null) {
+            return fixedValue;
+        }
+        XsdAttribute reference = getReferenceOrSelf();
+        return reference != this ? reference.getFixedValue() : null;
+    }
+
+    /**
      * Gets the type of this node, represented as {@code "attribute"}.
      *
      * @return A string identifier of the node type.

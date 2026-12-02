@@ -129,4 +129,12 @@
     <ot:o1>6</ot:o1>
   </ot:orderTest>
 
+  <anyTest>
+    <foo>bar</foo>
+    <baz a="1">
+      <deep>text</deep>
+    </baz>
+    <foo>second</foo>
+  </anyTest>
+
 </root>

@@ -49,8 +49,18 @@
       <xs:element ref="includeB"/>
       <xs:element ref="at:attributeTest"/>
       <xs:element ref="ot:orderTest"/>
+      <xs:element ref="anyTest"/>
     </xs:choice>
   </xs:group>
+
+  <!-- xs:any (not mixed) -->
+  <xs:element name="anyTest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
 
   <!-- complexType link -->
   <xs:element name="complexTypeLink" type="ct:complexTypeCircle">

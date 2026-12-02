@@ -353,14 +353,15 @@ public class Json2XmlSerializer extends SerializerBase {
         // fixed attributes
         XsdElement xsdElement = context.xsdElement();
         if (FixedAttributeHandling.OMIT_IN_JSON.equals(settings().fixedAttributeHandling()) && xsdElement != null) {
-            List<XsdAttribute> fixedAttributeList = xsdElement.collectAttributes().stream()
-                .filter(XsdAttribute::hasFixedValue)
-                .map(XsdAttribute::getReferenceOrSelf)
-                .toList();
-            for (XsdAttribute fixedAttribute : fixedAttributeList) {
+            for (XsdAttribute attribute : xsdElement.collectAttributes()) {
+                // the fixed value may be declared on the reference, so read it before resolving the reference
+                String fixedValue = attribute.getEffectiveFixedValue();
+                if (fixedValue == null) {
+                    continue;
+                }
+                XsdAttribute fixedAttribute = attribute.getReferenceOrSelf();
                 XmlNamespace namespace = getNamespaceForUri(fixedAttribute.getUri(), context);
                 XmlQualifiedName name = new XmlQualifiedName(namespace.prefix(), fixedAttribute.getLocalName());
-                String fixedValue = fixedAttribute.getFixedValue();
                 handleAttribute(context, name.toString(), fixedValue);
             }
         }
@@ -632,11 +633,25 @@ public class Json2XmlSerializer extends SerializerBase {
             }
         }
         // HANDLE AVAILABLE NAMESPACES
+        // resolve the prefix like an xml parser does: own declaration first, then the namespaces in scope
         String prefix = context.jsonNode().getName().prefix();
-        if (XmlNamespace.EMPTY.prefix().equals(prefix)) {
-            return XmlNamespace.EMPTY;
+        XmlNamespace namespace = context.jsonNode().getNamespaces().get(prefix);
+        if (namespace != null) {
+            return namespace;
         }
-        return getNamespaceForPrefix(prefix, context.serializationNode, context.parentContext);
+        XmlElement parentElement = context.getParentElement();
+        if (parentElement != null) {
+            namespace = parentElement.getNamespacesInScope().get(prefix);
+            if (namespace != null) {
+                return namespace;
+            }
+        }
+        namespace = getDefaultNamespaceMap().get(prefix);
+        if (namespace != null) {
+            return namespace;
+        }
+        // empty, xml or xmlns prefix, null if the prefix is not declared
+        return XmlNamespace.getDefaultNamespace(prefix);
     }
 
     private XmlNamespace getNamespaceForPrefix(String prefix, SerializationNode serializationNode,

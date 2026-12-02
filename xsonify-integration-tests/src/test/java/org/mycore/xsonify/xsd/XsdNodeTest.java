@@ -16,7 +16,7 @@ public class XsdNodeTest extends XsdBaseTest {
         Xsd xsd = getXsd("test.xsd");
 
         XsdElement root = xsd.getNamedNode(XsdElement.class, "root", "https://test.com/v1");
-        assertEquals(17, root.collectElements().size());
+        assertEquals(18, root.collectElements().size());
 
         XsdElement parent = xsd.getNamedNode(XsdElement.class, "parent", "https://test.com/element");
         List<XsdElement> childrenOfParent = parent.collectElements();
