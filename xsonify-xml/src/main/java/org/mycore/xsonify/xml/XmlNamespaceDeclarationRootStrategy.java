@@ -40,6 +40,10 @@ public class XmlNamespaceDeclarationRootStrategy implements XmlNamespaceDeclarat
             declarations.add(element);
         }
         for (XmlNamespace localNamespace : localNamespaces) {
+            if (localNamespace.prefix().isEmpty()) {
+                // default namespace declarations belong to the element, moving them changes element namespaces
+                continue;
+            }
             XmlNamespace namespace = namespaces.get(localNamespace.prefix());
             if (namespace == null) {
                 namespaces.put(localNamespace.prefix(), localNamespace);

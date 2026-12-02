@@ -43,6 +43,10 @@ public class XmlNamespaceDeclarationAncestorStrategy implements XmlNamespaceDecl
      */
     private void collect(XmlElement element, Map<XmlNamespace, List<XmlElement>> namespaceElementMap) {
         for (XmlNamespace namespace : element.getNamespacesIntroduced().values()) {
+            if (namespace.prefix().isEmpty()) {
+                // default namespace declarations belong to the element, moving them changes element namespaces
+                continue;
+            }
             namespaceElementMap.putIfAbsent(namespace, new ArrayList<>());
             namespaceElementMap.get(namespace).add(element);
         }

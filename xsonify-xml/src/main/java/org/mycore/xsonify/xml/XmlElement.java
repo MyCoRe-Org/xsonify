@@ -773,6 +773,9 @@ public class XmlElement extends XmlContent {
     private void getNamespacesInScope(XmlElement element, LinkedHashMap<String, XmlNamespace> namespaces) {
         // add xml namespace first
         namespaces.putIfAbsent(XmlNamespace.XML.prefix(), XmlNamespace.XML);
+        // the element's own namespace binds its prefix, also an element without namespace: it binds the empty
+        // prefix to the empty namespace (xmlns=""), and doesn't inherit a default namespace of an ancestor
+        namespaces.putIfAbsent(element.getNamespace().prefix(), element.getNamespace());
         // add local namespaces
         element.getNamespacesLocal().forEach(namespaces::putIfAbsent);
         // add parent namespaces
