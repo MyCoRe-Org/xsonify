@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="flag" type="xs:boolean" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="double" type="xs:double" minOccurs="0" maxOccurs="unbounded"/>
+        <!-- non-mixed xs:any container -->
+        <xs:element name="extension" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="enabled" type="xs:boolean"/>
+      <xs:attribute name="factor" type="xs:double"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>
