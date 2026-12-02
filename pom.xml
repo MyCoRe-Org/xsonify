@@ -27,11 +27,9 @@
 
   <properties>
     <jackson.version>2.18.0</jackson.version>
-    <java.target.version>17</java.target.version>
+    <!-- pinned: mycore-parent 59+ switches to Java 25, xsonify targets MyCoRe 2025.12 (Java 21) -->
+    <java.target.version>21</java.target.version>
     <license.name>mit</license.name>
-    <maven.compiler.source>17</maven.compiler.source>
-    <maven.compiler.target>17</maven.compiler.target>
-    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 
   <build>
