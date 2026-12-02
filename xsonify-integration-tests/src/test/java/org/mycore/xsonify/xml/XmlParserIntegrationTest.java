@@ -18,7 +18,7 @@ public class XmlParserIntegrationTest extends XmlBaseTest {
 
         // root
         XmlElement root = xml.getRoot();
-        assertEquals(4, root.getContent().size());
+        assertEquals(5, root.getContent().size());
         assertEquals(2, root.getNamespacesIntroduced().size());
         assertEquals(1, root.getAdditionalNamespaces().size());
         assertEquals(MODS_NS, root.getNamespace());

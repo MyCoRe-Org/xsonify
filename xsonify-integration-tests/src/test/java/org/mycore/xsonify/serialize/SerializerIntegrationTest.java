@@ -108,17 +108,15 @@ public class SerializerIntegrationTest {
 
     @Test
     public void openagrar() throws Exception {
-        // mods:mods is an unbounded xs:choice, the order between different elements is not retained
         // xs:any content of mods:accessCondition is in a foreign namespace (cmd), which OMIT can't restore
         test(getResource("/xml/openagrar_mods_00084602.xml"), new XmlName("mycoreobject", XmlNamespace.EMPTY),
-            List.of(XSI_NS, XLINK_NS, MODS_NS, CMD_NS), false, null);
+            List.of(XSI_NS, XLINK_NS, MODS_NS, CMD_NS), true, null);
     }
 
     @Test
     public void bibthk() throws Exception {
-        // mods:mods is an unbounded xs:choice, the order between different elements is not retained
         test(getResource("/xml/bibthk_mods_00005057.xml"), new XmlName("mycoreobject", XmlNamespace.EMPTY),
-            List.of(XSI_NS, XLINK_NS, MODS_NS), false, XsAnyNamespaceStrategy.USE_EMPTY);
+            List.of(XSI_NS, XLINK_NS, MODS_NS), true, XsAnyNamespaceStrategy.USE_EMPTY);
     }
 
     @Test
@@ -140,8 +138,7 @@ public class SerializerIntegrationTest {
      * @param resource            the xml document
      * @param rootName            the root name, required by json2xml if the root element is omitted
      * @param namespaces          the namespaces json2xml should use for prefixes
-     * @param orderRetained       whether the element order is expected to be retained. Order is only retained for
-     *                            xs:sequence, not for elements in an unbounded xs:choice.
+     * @param orderRetained       whether the element order is expected to be retained
      * @param omitXsAnyNamespaces the strategy which restores the namespaces of xs:any content when namespace
      *                            declarations are omitted, or {@code null} if no strategy can (foreign namespaces)
      */

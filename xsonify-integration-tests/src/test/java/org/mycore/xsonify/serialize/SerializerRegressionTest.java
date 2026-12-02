@@ -1,6 +1,7 @@
 package org.mycore.xsonify.serialize;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -84,6 +85,10 @@ public class SerializerRegressionTest {
                 <foo>second</foo>
               </extension>
             </root>""");
+
+        // xs:any content without namespace needs no namespace declaration in json (same json as in 1.1)
+        String json = new Xml2JsonSerializer(xsd).serialize(xml).toString();
+        assertFalse(json.contains("@xmlns"), json);
 
         for (SerializerSettings.PlainTextHandling plainTextHandling : SerializerSettings.PlainTextHandling.values()) {
             SerializerSettings settings = new SerializerSettingsBuilder()

@@ -15,4 +15,10 @@
     </access>
   </mods:accessCondition>
 
+  <!-- the order of subject subdivisions is significant -->
+  <mods:subject authority="lcsh">
+    <mods:topic>World War, 1939-1945</mods:topic>
+    <mods:geographic>Germany</mods:geographic>
+    <mods:topic>Propaganda</mods:topic>
+  </mods:subject>
 </mods:mods>

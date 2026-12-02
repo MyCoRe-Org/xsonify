@@ -28,7 +28,6 @@ import org.mycore.xsonify.xsd.node.XsdAttribute;
 import org.mycore.xsonify.xsd.node.XsdDatatype;
 import org.mycore.xsonify.xsd.node.XsdElement;
 import org.mycore.xsonify.xsd.node.XsdNode;
-import org.mycore.xsonify.xsd.node.XsdSequence;
 import org.mycore.xsonify.xsd.node.XsdSimpleType;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -122,6 +121,11 @@ public class Xml2JsonSerializer extends SerializerBase {
         // ATTRIBUTES
         handleAttributes(context);
 
+        // INDEX
+        if (context.parentContext() != null && context.parentContext().useIndex()) {
+            context.json().put(style().indexKey(), context.getPositionInParent());
+        }
+
         // MIXED CONTENT
         if (hasMixedContent(context)) {
             handleMixedContent(context);
@@ -131,11 +135,6 @@ public class Xml2JsonSerializer extends SerializerBase {
         // TEXT
         if (element.hasText()) {
             handleText(context);
-        }
-
-        // INDEX
-        if (context.parentContext() != null && context.parentContext().useIndex()) {
-            context.json().put(style().indexKey(), context.getPositionInParent());
         }
 
         // CHILDREN
@@ -294,8 +293,9 @@ public class Xml2JsonSerializer extends SerializerBase {
         if (element.hasElements() || element.hasAttributes()) {
             return false;
         }
-        // the topmost xs:any element carries its namespace declaration (see handleNamespaceDeclaration)
-        if (context.isXsAnyContentRoot() && !NamespaceDeclaration.OMIT.equals(settings().namespaceDeclaration())) {
+        // the topmost xs:any element declares an inherited namespace (see handleNamespaceDeclaration)
+        if (declaresInheritedXsAnyNamespace(context)
+            && !NamespaceDeclaration.OMIT.equals(settings().namespaceDeclaration())) {
             return false;
         }
         // check namespaces
@@ -337,15 +337,13 @@ public class Xml2JsonSerializer extends SerializerBase {
         return XsdSimpleType.TYPE.equals(child.getType());
     }
 
+    /**
+     * Children are grouped by name in json. If siblings with the same name are not adjacent, the grouping changes
+     * their order. In this case all children get an index, so the original order can be restored. This applies to
+     * every content model: the order can be significant in an unbounded xs:choice (e.g. the subdivisions of
+     * mods:subject) as well as in xs:sequence or xs:any content.
+     */
     private boolean useIndex(SerializationContext context) throws XsdDetectorException {
-        if (context.xsdElement() == null) {
-            // no schema definition available (e.g. content of xs:any) -> no xs:sequence to preserve
-            return false;
-        }
-        boolean hasSequence = context.xsdElement().has(XsdSequence.class, XsdElement.CONTAINER_NODES);
-        if (!hasSequence) {
-            return false;
-        }
         int index = 0;
         for (List<SerializationContext> childContextList : context.getGroupedChildren()) {
             for (SerializationContext childContext : childContextList) {
@@ -365,13 +363,21 @@ public class Xml2JsonSerializer extends SerializerBase {
         }
         // introduced namespaces
         Map<String, XmlNamespace> namespaces = new LinkedHashMap<>(context.xmlElement().getNamespacesIntroduced());
-        // The namespace of xs:any content can't be derived from the schema. Declare it on the topmost xs:any element,
-        // even if it is inherited from an ancestor, otherwise it would be lost.
-        if (context.isXsAnyContentRoot()) {
+        // The namespace of xs:any content can't be derived from the schema. Declare an inherited namespace on the
+        // topmost xs:any element, otherwise it would be lost.
+        if (declaresInheritedXsAnyNamespace(context)) {
             XmlNamespace elementNamespace = context.getNamespace();
             namespaces.putIfAbsent(elementNamespace.prefix(), elementNamespace);
         }
         namespaces.values().forEach(ns -> context.json().put(getXmlnsPrefix(context, ns), ns.uri()));
+    }
+
+    /**
+     * Json2xml assumes that the topmost element of xs:any content without namespace declaration has no namespace.
+     * If the element inherits a namespace instead, the declaration has to be added to the json.
+     */
+    private boolean declaresInheritedXsAnyNamespace(SerializationContext context) {
+        return context.isXsAnyContentRoot() && !XmlNamespace.EMPTY.equals(context.getNamespace());
     }
 
     private void handleText(SerializationContext context) throws XsdDetectorException {

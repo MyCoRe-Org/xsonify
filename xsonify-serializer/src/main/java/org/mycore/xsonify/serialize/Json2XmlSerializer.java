@@ -460,7 +460,8 @@ public class Json2XmlSerializer extends SerializerBase {
             .anyMatch(Objects::nonNull);
         if (sortByIndex) {
             List<SerializationContext> childContextList = context.children();
-            childContextList.sort(Comparator.comparingInt(c -> c.jsonNode().index));
+            childContextList.sort(Comparator.comparing(c -> c.jsonNode().index,
+                Comparator.nullsLast(Comparator.naturalOrder())));
             List<XmlElement> sortedChildren = childContextList.stream()
                 .map(SerializationContext::element)
                 .toList();
@@ -638,6 +639,12 @@ public class Json2XmlSerializer extends SerializerBase {
         XmlNamespace namespace = context.jsonNode().getNamespaces().get(prefix);
         if (namespace != null) {
             return namespace;
+        }
+        // the topmost element of xs:any content without namespace declaration has no namespace, xml2json declares
+        // inherited namespaces explicitly
+        boolean xsAnyContentRoot = context.parentContext() == null || context.parentContext().xsdElement() != null;
+        if (prefix.isEmpty() && xsAnyContentRoot) {
+            return XmlNamespace.EMPTY;
         }
         XmlElement parentElement = context.getParentElement();
         if (parentElement != null) {
