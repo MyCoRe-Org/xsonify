@@ -16,6 +16,16 @@
             </xs:choice>
           </xs:complexType>
         </xs:element>
+        <!-- the same local element name and type twice in one sequence (issue #2) -->
+        <xs:element name="range" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="value" type="xs:integer"/>
+              <xs:element name="unit" type="xs:string"/>
+              <xs:element name="value" type="xs:integer" minOccurs="0"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
         <!-- non-mixed xs:any container -->
         <xs:element name="extension" minOccurs="0">
           <xs:complexType>

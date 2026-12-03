@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <!-- same local element name and type twice in one sequence, valid XSD -->
+  <xs:element name="sequence">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a" type="xs:integer"/>
+        <xs:element name="b" type="xs:string"/>
+        <xs:element name="a" type="xs:integer"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- same local element name twice without a type, both are xs:anyType, valid XSD -->
+  <xs:element name="untyped">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a"/>
+        <xs:element name="b" type="xs:string"/>
+        <xs:element name="a"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- the extension repeats an element of its base type, valid XSD -->
+  <xs:complexType name="baseType">
+    <xs:sequence>
+      <xs:element name="a" type="xs:integer"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="extension">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="baseType">
+          <xs:sequence>
+            <xs:element name="a" type="xs:integer"/>
+          </xs:sequence>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- same name, different types: violates Element Declarations Consistent, but is parsed anyway -->
+  <xs:element name="invalid">
+    <xs:complexType>
+      <xs:choice maxOccurs="unbounded">
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="a" type="xs:integer"/>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

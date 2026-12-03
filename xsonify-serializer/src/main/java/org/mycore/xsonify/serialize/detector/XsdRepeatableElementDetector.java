@@ -29,12 +29,16 @@ import java.util.stream.Stream;
  * This class analyzes an XSD schema and determines if a given XML path refers to a repeatable element.
  * The analysis considers elements, complex types, and groups within the XSD.
  * </p>
+ * <p>
+ * An element is repeatable if its maxOccurs or that of an enclosing particle is greater than one, or if it is
+ * declared more than once with the same name in one content model. The latter deliberately overestimates for
+ * an xs:choice whose branches declare the same name: such an element becomes an array even though it can occur
+ * at most once. This keeps the json shape independent of the data and doesn't affect the round trip.
+ * </p>
  */
 public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
 
     private final XsdRoot root;
-
-    private final Map<XsdNode, Map<XsdNode, Boolean>> rep;
 
     /**
      * Initializes a new instance of {@link XsdRepeatableElementDetector} using the provided XSD schema.
@@ -44,7 +48,6 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
      */
     public XsdRepeatableElementDetector(Xsd xsd) throws XsdDetectorException {
         this.root = createRoot(xsd);
-        this.rep = new LinkedHashMap<>();
         create(xsd);
     }
 
@@ -70,7 +73,7 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
 
     private Boolean isRepeatable(Node node, XmlPath path, int index, boolean isRepeatable) {
         XmlExpandedName elementName = path.at(index).name().expandedName();
-        RepeatableInfo repeatableInfo = node.children().get(elementName);
+        RepeatableInfo repeatableInfo = node.children().get(new Key(XsdElement.TYPE, elementName));
         // found an element
         if (repeatableInfo != null) {
             // it's the last element
@@ -176,7 +179,9 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
             XsdGroup groupReference = ((XsdGroup) xsdNode).getReference();
             if (groupReference != null) {
                 Node groupNode = this.root.getGroupNode(groupReference.getName());
-                elementNode.put(groupReference.getName(), new RepeatableInfo(groupNode, forceRepeatable));
+                // a group referenced more than once in one content model repeats its elements
+                boolean repeatable = forceRepeatable || elementNode.has(groupReference.getName(), XsdGroup.TYPE);
+                elementNode.put(groupReference.getName(), new RepeatableInfo(groupNode, repeatable));
             }
             return;
         }
@@ -192,33 +197,24 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
         XsdDatatype datatype = xsdElement.getDatatype();
         if (reference != null) {
             Node globalElementNode = this.root.getElementNode(xsdElement.getReference().getName());
-            boolean hasSameNodeAlready = elementNode.has(globalElementNode.getName());
+            boolean hasSameNodeAlready = elementNode.has(globalElementNode.getName(), XsdElement.TYPE);
             elementNode.put(globalElementNode.getName(),
                 new RepeatableInfo(globalElementNode, hasSameNodeAlready || forceRepeatable));
-
-            rep.putIfAbsent(elementNode.xsdNode, new LinkedHashMap<>());
-            Map<XsdNode, Boolean> nodeMap = rep.get(elementNode.xsdNode);
-            nodeMap.put(reference, hasSameNodeAlready || forceRepeatable);
-
-        } else if (datatype != null) {
-            if (datatype instanceof XsdComplexType) {
-                Node globalComplexTypeNode = this.root.getComplexTypeNode(xsdElement.getDatatype().getName());
-                Node childElementNode = new Node(xsdElement);
-                elementNode.put(childElementNode.getName(), new RepeatableInfo(childElementNode, forceRepeatable));
-                childElementNode.put(globalComplexTypeNode.getName(),
-                    new RepeatableInfo(globalComplexTypeNode, false));
-            }
-        } else {
-            rep.putIfAbsent(elementNode.xsdNode, new LinkedHashMap<>());
-            Map<XsdNode, Boolean> nodeMap = rep.get(elementNode.xsdNode);
-            nodeMap.put(xsdElement, forceRepeatable);
-
-            Node childElementNode = new Node(xsdElement);
-            elementNode.put(xsdElement.getName(), new RepeatableInfo(childElementNode, forceRepeatable));
+            return;
+        }
+        // a local element declared more than once with the same name in one content model is repeatable
+        boolean repeatable = forceRepeatable || elementNode.has(xsdElement.getName(), XsdElement.TYPE);
+        Node childElementNode = new Node(xsdElement);
+        elementNode.put(xsdElement.getName(), new RepeatableInfo(childElementNode, repeatable));
+        if (datatype instanceof XsdComplexType) {
+            Node globalComplexTypeNode = this.root.getComplexTypeNode(datatype.getName());
+            childElementNode.put(globalComplexTypeNode.getName(), new RepeatableInfo(globalComplexTypeNode, false));
+        } else if (datatype == null) {
             for (XsdNode xsdChildNode : xsdElement.getChildren()) {
                 create(xsdChildNode, childElementNode, false);
             }
         }
+        // named simple types have no child elements
     }
 
     public Integer getMaxOccurs(XsdNode xsdNode) throws XsdDetectorException {
@@ -256,6 +252,13 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
      * Holds information about the repeatability and node of an element.
      */
     record RepeatableInfo(Node node, Boolean repeatable) {
+    }
+
+    /**
+     * Key of a child node. Like the symbol spaces of XSD, elements, groups and complex types have separate
+     * names, so an element and a group with the same name don't replace each other.
+     */
+    record Key(String type, XmlExpandedName name) {
     }
 
     private static class XsdRoot {
@@ -312,29 +315,30 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
     private static class Node {
 
         private final XsdNode xsdNode;
-        private final Map<XmlExpandedName, RepeatableInfo> children;
+        private final Map<Key, RepeatableInfo> children;
 
         private Node(XsdNode xsdNode) {
             this.xsdNode = xsdNode;
             this.children = new LinkedHashMap<>();
         }
 
-        public Map<XmlExpandedName, RepeatableInfo> children() {
+        public Map<Key, RepeatableInfo> children() {
             return this.children;
         }
 
         public void put(XmlExpandedName name, RepeatableInfo repeatableInfo) {
-            this.children.put(name, repeatableInfo);
+            this.children.put(new Key(repeatableInfo.node().getType(), name), repeatableInfo);
         }
 
         /**
-         * Checks if the given name is already set.
+         * Checks if the given name is already set for a node of the given type.
          *
          * @param name the name to check
-         * @return true if there is already an entry with the given name, otherwise false
+         * @param type the type of the node, e.g. {@link XsdElement#TYPE} or {@link XsdGroup#TYPE}
+         * @return true if there is already an entry with the given name and type, otherwise false
          */
-        public boolean has(XmlExpandedName name) {
-            return this.children.containsKey(name);
+        public boolean has(XmlExpandedName name, String type) {
+            return this.children.containsKey(new Key(type, name));
         }
 
         @Override
@@ -358,14 +362,14 @@ public class XsdRepeatableElementDetector implements XsdDetector<Boolean> {
         }
 
         private void toTreeString(StringBuilder sb, String indent) {
-            this.children.forEach((name, repeatableInfo) -> {
+            this.children.forEach((key, repeatableInfo) -> {
                 Node node = repeatableInfo.node();
                 boolean isNamedNode = node.isNamedNode();
                 sb.append(indent);
                 if (isNamedNode) {
                     sb.append("-> ");
                 }
-                sb.append(name).append(" (").append(repeatableInfo.repeatable()).append(")").append('\n');
+                sb.append(key.name()).append(" (").append(repeatableInfo.repeatable()).append(")").append('\n');
                 if (!isNamedNode) {
                     node.toTreeString(sb, indent + "|  ");
                 }
