@@ -181,6 +181,27 @@ public class SerializerRegressionTest {
             + "<temporal>t</temporal></subject></root>");
     }
 
+    /**
+     * A local element declared twice with the same name and type in one content model is valid XSD. Resolving it
+     * used to throw an XsdAmbiguousNodeException (issue #2).
+     */
+    @Test
+    public void repeatedElementWithSameType() throws Exception {
+        XmlDocument xml = parse("""
+            <root>
+              <range>
+                <value>1</value>
+                <unit>m</unit>
+                <value>5</value>
+              </range>
+            </root>""");
+
+        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+
+        assertEquals("[1,5]", json.get("range").get("value").toString());
+        assertRoundTrip(xml, new SerializerSettings());
+    }
+
     private static void assertJson2Xml(String json, String expectedXml) throws Exception {
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, new SerializerSettings());
         json2xml.setRootName(new XmlName("root", XmlNamespace.EMPTY));

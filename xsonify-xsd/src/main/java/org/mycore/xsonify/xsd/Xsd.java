@@ -550,6 +550,10 @@ public class Xsd {
             return candidates.iterator().next();
         }
         if (!candidates.isEmpty()) {
+            XsdElement first = candidates.iterator().next();
+            if (candidates.stream().allMatch(candidate -> hasSameType(first, candidate))) {
+                return first;
+            }
             throw new XsdAmbiguousNodeException("Ambiguous element definition found for '" + name + "': " + candidates);
         }
         if (parent.hasAny()) {
@@ -558,6 +562,20 @@ public class Xsd {
         }
         throw new XsdNoSuchNodeException(
             "element '" + elementToFind + "' could not be found in parent '" + parent.getName() + "'");
+    }
+
+    /**
+     * Checks if two local element declarations share the same type definition. The XSD constraint
+     * <i>Element Declarations Consistent</i> requires this for all same-named elements in one content model,
+     * which makes them interchangeable for the purposes of xsonify. Anonymous types are never the same,
+     * so only declarations referring to the same named or built-in type match.
+     *
+     * @param a the first element declaration
+     * @param b the second element declaration
+     * @return true if both declarations refer to the same named type
+     */
+    private static boolean hasSameType(XsdElement a, XsdElement b) {
+        return a.getDatatypeName() != null && a.getDatatypeName().equals(b.getDatatypeName());
     }
 
     private XsdAttribute resolvePathForAttribute(XsdElement parent, XmlName attributeName)
