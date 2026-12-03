@@ -149,6 +149,21 @@ public class XsdMixedContentDetector implements XsdDetector<Boolean> {
     }
 
     /**
+     * Checks if an element declaration which is already resolved, for example by {@link Xsd#resolveChildElement},
+     * has mixed content.
+     * <p>
+     * Unlike {@link #detect(XmlPath)}, this doesn't check the ancestors of the element. A serializer which handles
+     * the content of a mixed element itself never asks for the descendants, so there is no difference.
+     * </p>
+     *
+     * @param declaration the element declaration
+     * @return true if the element has mixed content
+     */
+    public boolean isMixed(XsdElement declaration) {
+        return getMixedContentElements().contains(declaration);
+    }
+
+    /**
      * Determines if the provided XML path corresponds to a mixed content element.
      *
      * @param path the XML path to check

@@ -444,7 +444,7 @@ public class Xsd {
         if (path.last().isAttribute()) {
             List<XsdElement> elementNodes = resolveElementPath(path.elements());
             XsdElement xsdElement = elementNodes.get(elementNodes.size() - 1);
-            XsdAttribute attribute = resolvePathForAttribute(xsdElement, path.last().name());
+            XsdAttribute attribute = resolveAttribute(xsdElement, path.last().name());
             List<XsdNode> result = new ArrayList<>(elementNodes);
             result.add(attribute);
             return result;
@@ -498,21 +498,31 @@ public class Xsd {
             return new ArrayList<>();
         }
         List<XsdElement> nodes = new ArrayList<>();
-        XmlName root = path.root().name();
-        XsdElement headNode = this.getNamedNode(XsdElement.class, root);
-        if (headNode == null) {
-            throw new XsdNoSuchNodeException(root + " could not be found!");
-        }
-        nodes.add(headNode);
-        XsdElement next = headNode;
+        XsdElement next = resolveRootElement(path.root().name());
+        nodes.add(next);
         for (int i = 1; i < path.size(); i++) {
             XmlPath.Node node = path.at(i);
             if (XmlPath.Type.ELEMENT.equals(node.type())) {
-                next = resolvePathForElement(next, node.name());
+                next = resolveChildElement(next, node.name());
                 nodes.add(next);
             }
         }
         return nodes;
+    }
+
+    /**
+     * Returns the global element declaration of a root element.
+     *
+     * @param rootName the name of the root element
+     * @return the global element declaration
+     * @throws XsdNoSuchNodeException if there is no global element declaration with this name
+     */
+    public XsdElement resolveRootElement(XmlName rootName) throws XsdNoSuchNodeException {
+        XsdElement rootElement = this.getNamedNode(XsdElement.class, rootName);
+        if (rootElement == null) {
+            throw new XsdNoSuchNodeException(rootName + " could not be found!");
+        }
+        return rootElement;
     }
 
     /**
@@ -534,7 +544,9 @@ public class Xsd {
     }
 
     /**
-     * Resolves a specific element within the XSD schema hierarchy.
+     * Resolves a child element relative to the declaration of its parent element. This is one step of
+     * {@link #resolveElementPath(XmlPath)}: resolving a document top-down with this method avoids resolving the
+     * whole path from the root again for every element.
      *
      * @param parent        the parent {@link XsdElement} within which to search for the child element.
      * @param elementToFind the {@link XmlName} representing the name and namespace of the element to find.
@@ -545,22 +557,15 @@ public class Xsd {
      *                                    This violates <i>Element Declarations Consistent</i>, the schema is invalid.
      *                                    Declarations with the same type are interchangeable, the first one is used.
      */
-    private XsdElement resolvePathForElement(XsdElement parent, XmlName elementToFind) throws XsdAnyException,
+    public XsdElement resolveChildElement(XsdElement parent, XmlName elementToFind) throws XsdAnyException,
         XsdNoSuchNodeException, XsdAmbiguousNodeException {
         XmlExpandedName name = elementToFind.expandedName();
-        List<XsdElement> children = parent.collectElements();
-        Set<XsdElement> candidates = new LinkedHashSet<>();
-        for (XsdElement childNode : children) {
-            XsdElement namedNode = childNode.getReferenceOrSelf();
-            if (namedNode.getName().equals(name)) {
-                candidates.add(namedNode);
-            }
-        }
+        List<XsdElement> candidates = parent.getElementDeclarations(name);
         if (candidates.size() == 1) {
-            return candidates.iterator().next();
+            return candidates.get(0);
         }
         if (!candidates.isEmpty()) {
-            XsdElement first = candidates.iterator().next();
+            XsdElement first = candidates.get(0);
             if (candidates.stream().allMatch(candidate -> hasSameType(first, candidate))) {
                 return first;
             }
@@ -611,7 +616,17 @@ public class Xsd {
         return null;
     }
 
-    private XsdAttribute resolvePathForAttribute(XsdElement parent, XmlName attributeName)
+    /**
+     * Resolves an attribute of an element, relative to the element declaration. This is the last step of
+     * {@link #resolvePath(XmlPath)} for an attribute path.
+     *
+     * @param parent        the declaration of the element the attribute belongs to
+     * @param attributeName the name of the attribute
+     * @return the attribute declaration, references resolved
+     * @throws XsdNoSuchNodeException if the element has no such attribute and no {@code xs:anyAttribute}
+     * @throws XsdAnyException        if the element has no such attribute, but an {@code xs:anyAttribute}
+     */
+    public XsdAttribute resolveAttribute(XsdElement parent, XmlName attributeName)
         throws XsdAnyException, XsdNoSuchNodeException {
         // add uri to attribute if empty
         // this is needed because attributes usually have an empty namespace, but the xsd definition uses namespaces
@@ -620,12 +635,9 @@ public class Xsd {
             resolvedAttributeName = new XmlExpandedName(attributeName.local(), parent.getName().uri());
         }
         // find corresponding attribute
-        List<XsdAttribute> attributes = parent.collectAttributes();
-        for (XsdAttribute attributeNode : attributes) {
-            XsdAttribute namedNode = attributeNode.getReferenceOrSelf();
-            if (namedNode.getName().equals(resolvedAttributeName)) {
-                return namedNode;
-            }
+        XsdAttribute attributeNode = parent.getXsdAttribute(resolvedAttributeName);
+        if (attributeNode != null) {
+            return attributeNode.getReferenceOrSelf();
         }
         if (parent.hasAnyAttribute()) {
             throw new XsdAnyException("attribute '" + resolvedAttributeName +

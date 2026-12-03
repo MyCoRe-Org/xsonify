@@ -2,7 +2,11 @@ package org.mycore.xsonify.xsd.node;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlExpandedName;
@@ -61,6 +65,18 @@ public class XsdElement extends XsdNode implements XsdReferenceable<XsdElement> 
     private List<XsdElement> elementCache;
 
     private List<XsdAttribute> attributeCache;
+
+    /**
+     * The element declarations of {@link #collectElements()} by name, references resolved, see
+     * {@link #getElementDeclarations(XmlExpandedName)}. Immutable, so it is safely published without locking.
+     */
+    private Map<XmlExpandedName, List<XsdElement>> elementIndex;
+
+    /**
+     * The attribute nodes of {@link #collectAttributes()} by the name of the attribute they declare or reference, see
+     * {@link #getXsdAttribute(XmlExpandedName)}. Immutable, so it is safely published without locking.
+     */
+    private Map<XmlExpandedName, XsdAttribute> attributeIndex;
 
     /**
      * Indicates that this node has a xs:any element. It's not necessary a child, but somewhere down the hierarchy
@@ -135,6 +151,8 @@ public class XsdElement extends XsdNode implements XsdReferenceable<XsdElement> 
         this.collectAttributes();
         this.hasAny();
         this.hasAnyAttribute();
+        this.getElementIndex();
+        this.getAttributeIndex();
     }
 
     /**
@@ -145,6 +163,8 @@ public class XsdElement extends XsdNode implements XsdReferenceable<XsdElement> 
         this.attributeCache = null;
         this.hasAny = null;
         this.hasAnyAttribute = null;
+        this.elementIndex = null;
+        this.attributeIndex = null;
     }
 
     /**
@@ -189,11 +209,56 @@ public class XsdElement extends XsdNode implements XsdReferenceable<XsdElement> 
             .toList();
     }
 
+    /**
+     * Returns the first attribute node of {@link #collectAttributes()} which declares or references an attribute with
+     * the given name. A reference is returned as it is (not resolved), because it can carry its own fixed value.
+     *
+     * @param expandedName name of the attribute
+     * @return the attribute node, or null if this element has no such attribute
+     */
     public XsdAttribute getXsdAttribute(XmlExpandedName expandedName) {
-        return collectAttributes().stream()
-            .filter(attributeNode -> attributeNode.getReferenceOrSelf().getName().equals(expandedName))
-            .findFirst()
-            .orElse(null);
+        return getAttributeIndex().get(expandedName);
+    }
+
+    /**
+     * Returns the element declarations which can appear under this node with the given name: the elements of
+     * {@link #collectElements()} with references resolved, without duplicates, in the order of the content model.
+     * Usually there is at most one, several only if same-named local elements are declared more than once.
+     *
+     * @param expandedName name of the element
+     * @return the matching element declarations, empty if there are none
+     */
+    public List<XsdElement> getElementDeclarations(XmlExpandedName expandedName) {
+        return getElementIndex().getOrDefault(expandedName, List.of());
+    }
+
+    private Map<XmlExpandedName, List<XsdElement>> getElementIndex() {
+        Map<XmlExpandedName, List<XsdElement>> index = this.elementIndex;
+        if (index == null) {
+            Map<XmlExpandedName, Set<XsdElement>> declarations = new LinkedHashMap<>();
+            for (XsdElement element : collectElements()) {
+                XsdElement declaration = element.getReferenceOrSelf();
+                declarations.computeIfAbsent(declaration.getName(), name -> new LinkedHashSet<>()).add(declaration);
+            }
+            Map<XmlExpandedName, List<XsdElement>> built = new LinkedHashMap<>();
+            declarations.forEach((name, set) -> built.put(name, List.copyOf(set)));
+            index = Map.copyOf(built);
+            this.elementIndex = index;
+        }
+        return index;
+    }
+
+    private Map<XmlExpandedName, XsdAttribute> getAttributeIndex() {
+        Map<XmlExpandedName, XsdAttribute> index = this.attributeIndex;
+        if (index == null) {
+            Map<XmlExpandedName, XsdAttribute> built = new LinkedHashMap<>();
+            for (XsdAttribute attribute : collectAttributes()) {
+                built.putIfAbsent(attribute.getReferenceOrSelf().getName(), attribute);
+            }
+            index = Map.copyOf(built);
+            this.attributeIndex = index;
+        }
+        return index;
     }
 
     public <T extends XsdNode> boolean has(Class<T> nodeClass, List<Class<? extends XsdNode>> searchNodes) {
