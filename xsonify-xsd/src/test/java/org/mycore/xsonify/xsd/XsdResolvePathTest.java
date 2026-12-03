@@ -39,6 +39,13 @@ public class XsdResolvePathTest {
     }
 
     @Test
+    public void repeatedElementWithoutType() throws Exception {
+        List<? extends XsdNode> nodes = xsd.resolvePath(XmlPath.of("/untyped/a"));
+        assertEquals(2, nodes.size());
+        assertEquals("a", nodes.get(1).getName().local());
+    }
+
+    @Test
     public void repeatedElementWithDifferentTypes() {
         assertThrows(XsdAmbiguousNodeException.class, () -> xsd.resolvePath(XmlPath.of("/invalid/a")));
     }

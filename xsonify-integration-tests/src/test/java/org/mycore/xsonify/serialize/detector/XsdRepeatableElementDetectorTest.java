@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.xml.XmlDocument;
 import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlNamespace;
+import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
 
@@ -87,7 +88,48 @@ public class XsdRepeatableElementDetectorTest extends XsdDetectorTest {
 
         XmlElement refCircleTestRoot = root.getElement("ct:refCircleTest");
         Assertions.assertTrue(repeatableFeature.detect(refCircleTestRoot));
-        Assertions.assertFalse(repeatableFeature.detect(refCircleTestRoot.getElements().get(0)));
+        Assertions.assertFalse(repeatableFeature.detect(refCircleTestRoot.getElements().getFirst()));
+    }
+
+    /**
+     * A local element declared more than once with the same name in one content model is repeatable, even if
+     * each declaration has maxOccurs="1" (issue #2).
+     */
+    @Test
+    public void repeatedDeclaration() throws Exception {
+        Xsd xsd = XsdUtil.getXsdFromResource("xsd/test/repeatableElementTest.xsd");
+        XsdRepeatableElementDetector detector = new XsdRepeatableElementDetector(xsd);
+
+        Assertions.assertTrue(detector.detect(XmlPath.of("/root/untyped")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/root/builtIn")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/root/simpleType")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/root/complexType")));
+        Assertions.assertFalse(detector.detect(XmlPath.of("/root/complexType/x")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/root/inGroup")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/root/unboundedSimpleType")));
+        Assertions.assertFalse(detector.detect(XmlPath.of("/root/separator1")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/extension/inBase")));
+    }
+
+    /**
+     * Elements and groups have separate names. An element and a group with the same name in one content model
+     * neither repeat nor replace each other.
+     */
+    @Test
+    public void elementAndGroupWithSameName() throws Exception {
+        Xsd xsd = XsdUtil.getXsdFromResource("xsd/test/repeatableElementTest.xsd");
+        XsdRepeatableElementDetector detector = new XsdRepeatableElementDetector(xsd);
+
+        Assertions.assertFalse(detector.detect(XmlPath.of("/nameConflict/item")));
+        Assertions.assertTrue(detector.detect(XmlPath.of("/nameConflict/g")));
+        Assertions.assertFalse(detector.detect(XmlPath.of("/nameConflict/h")));
+
+        Assertions.assertTrue(detector.detect(XmlPath.of("/elementBeforeGroup/item")));
+
+        Assertions.assertTrue(detector.detect(XmlPath.of("/groupBeforeElement/g")));
+        Assertions.assertFalse(detector.detect(XmlPath.of("/groupBeforeElement/item")));
+
+        Assertions.assertTrue(detector.detect(XmlPath.of("/groupBetweenElements/item")));
     }
 
 }

@@ -22,7 +22,7 @@
             <xs:sequence>
               <xs:element name="value" type="xs:integer"/>
               <xs:element name="unit" type="xs:string"/>
-              <xs:element name="value" type="xs:integer"/>
+              <xs:element name="value" type="xs:integer" minOccurs="0"/>
             </xs:sequence>
           </xs:complexType>
         </xs:element>

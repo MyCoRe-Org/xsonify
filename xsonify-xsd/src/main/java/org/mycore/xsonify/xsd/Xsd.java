@@ -36,6 +36,8 @@ public class Xsd {
         XsdElement.class, XsdGroup.class, XsdComplexType.class, XsdSimpleType.class,
         XsdAttributeGroup.class, XsdAttribute.class);
 
+    private static final XmlExpandedName ANY_TYPE = new XmlExpandedName("anyType", "http://www.w3.org/2001/XMLSchema");
+
     private final String targetNamespace;
 
     private final LinkedHashMap<String, XmlDocument> documentMap;
@@ -426,7 +428,9 @@ public class Xsd {
      *                                This indicates that the schema does not define the specified node at the expected location in the hierarchy.
      * @throws XsdAnyException        if the path traversal reaches an {@code xs:any} or {@code xs:anyAttribute} node,
      *                                making further resolution ambiguous because {@code xs:any} allows for any element or attribute.
-     * @throws XsdAmbiguousNodeException  if multiple matching elements are found, causing ambiguity.
+     * @throws XsdAmbiguousNodeException  if multiple matching element declarations with different types are found.
+     *                                    This violates <i>Element Declarations Consistent</i>, the schema is invalid.
+     *                                    Declarations with the same type are interchangeable, the first one is used.
      * @see XmlPath
      * @see XsdNode
      * @see XsdElement
@@ -482,7 +486,9 @@ public class Xsd {
      *                                at the expected location in the hierarchy.
      * @throws XsdAnyException if the path reaches an {@code xs:any} element in the schema,
      *                         making further resolution ambiguous because {@code xs:any} allows for any element.
-     * @throws XsdAmbiguousNodeException  if multiple matching elements are found, causing ambiguity.
+     * @throws XsdAmbiguousNodeException  if multiple matching element declarations with different types are found.
+     *                                    This violates <i>Element Declarations Consistent</i>, the schema is invalid.
+     *                                    Declarations with the same type are interchangeable, the first one is used.
      * @see XmlPath
      * @see XsdElement
      */
@@ -516,7 +522,9 @@ public class Xsd {
      * @return xsd node matching the element
      * @throws XsdNoSuchNodeException thrown if a node with the requested name couldn't be found
      * @throws XsdAnyException        thrown if the path reaches a xs:any, and it's unclear how to process further
-     * @throws XsdAmbiguousNodeException  if multiple matching elements are found, causing ambiguity.
+     * @throws XsdAmbiguousNodeException  if multiple matching element declarations with different types are found.
+     *                                    This violates <i>Element Declarations Consistent</i>, the schema is invalid.
+     *                                    Declarations with the same type are interchangeable, the first one is used.
      */
     public XsdElement resolveXmlElement(XmlElement element)
         throws XsdNoSuchNodeException, XsdAnyException, XsdAmbiguousNodeException {
@@ -530,10 +538,12 @@ public class Xsd {
      *
      * @param parent        the parent {@link XsdElement} within which to search for the child element.
      * @param elementToFind the {@link XmlName} representing the name and namespace of the element to find.
-     * @return the resolved {@link XsdElement} if exactly one matching element is found.
+     * @return the resolved {@link XsdElement}; the first one if several declarations with the same type match.
      * @throws XsdNoSuchNodeException     if no matching element is found and no {@code xs:any} is present.
      * @throws XsdAnyException            if no matching element is found but an {@code xs:any} allows for any element.
-     * @throws XsdAmbiguousNodeException  if multiple matching elements are found, causing ambiguity.
+     * @throws XsdAmbiguousNodeException  if multiple matching element declarations with different types are found.
+     *                                    This violates <i>Element Declarations Consistent</i>, the schema is invalid.
+     *                                    Declarations with the same type are interchangeable, the first one is used.
      */
     private XsdElement resolvePathForElement(XsdElement parent, XmlName elementToFind) throws XsdAnyException,
         XsdNoSuchNodeException, XsdAmbiguousNodeException {
@@ -575,7 +585,30 @@ public class Xsd {
      * @return true if both declarations refer to the same named type
      */
     private static boolean hasSameType(XsdElement a, XsdElement b) {
-        return a.getDatatypeName() != null && a.getDatatypeName().equals(b.getDatatypeName());
+        XmlExpandedName typeName = getNamedTypeName(a);
+        return typeName != null && typeName.equals(getNamedTypeName(b));
+    }
+
+    /**
+     * Returns the name of the type definition of a local element declaration: the value of its {@code type}
+     * attribute, or {@code xs:anyType} if it has neither a {@code type} attribute nor an anonymous type.
+     * <p>
+     * A global element with a {@code substitutionGroup} and without a type takes the type of its head element
+     * instead. This only matters if such a global element and a local element share a name, and is ignored.
+     * </p>
+     *
+     * @param element the element declaration
+     * @return the type name, or null if the element has an anonymous type
+     */
+    private static XmlExpandedName getNamedTypeName(XsdElement element) {
+        if (element.getDatatypeName() != null) {
+            return element.getDatatypeName();
+        }
+        if (element.getChildren(XsdComplexType.class).isEmpty()
+            && element.getChildren(XsdSimpleType.class).isEmpty()) {
+            return ANY_TYPE;
+        }
+        return null;
     }
 
     private XsdAttribute resolvePathForAttribute(XsdElement parent, XmlName attributeName)

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <!-- local elements declared twice with the same name and type in one sequence, valid XSD (issue #2) -->
+
+  <xs:simpleType name="code">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <xs:complexType name="pair">
+    <xs:sequence>
+      <xs:element name="x" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="group">
+    <xs:sequence>
+      <xs:element name="inGroup" type="xs:string"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- elements and groups have separate names: an element and a group with the same name in one content model -->
+  <xs:group name="item">
+    <xs:sequence>
+      <xs:element name="g" type="xs:string" maxOccurs="unbounded"/>
+      <xs:element name="h" type="xs:string"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- each used once -->
+  <xs:element name="nameConflict">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="item" type="xs:string"/>
+        <xs:group ref="item"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- the group must not replace the repeatable element -->
+  <xs:element name="elementBeforeGroup">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="item" type="xs:string" maxOccurs="unbounded"/>
+        <xs:group ref="item"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- the element must not replace the group -->
+  <xs:element name="groupBeforeElement">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:group ref="item"/>
+        <xs:element name="item" type="xs:string"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- the element is declared twice, the group in between must not hide the repetition -->
+  <xs:element name="groupBetweenElements">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="item" type="xs:string"/>
+        <xs:group ref="item"/>
+        <xs:element name="item" type="xs:string" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="base">
+    <xs:sequence>
+      <xs:element name="inBase" type="xs:integer"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="extension">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="base">
+          <xs:sequence>
+            <xs:element name="inBase" type="xs:integer" minOccurs="0"/>
+          </xs:sequence>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="untyped"/>
+        <xs:element name="separator1" type="xs:string"/>
+        <xs:element name="untyped" minOccurs="0"/>
+
+        <xs:element name="builtIn" type="xs:integer"/>
+        <xs:element name="separator2" type="xs:string"/>
+        <xs:element name="builtIn" type="xs:integer" minOccurs="0"/>
+
+        <xs:element name="simpleType" type="code"/>
+        <xs:element name="separator3" type="xs:string"/>
+        <xs:element name="simpleType" type="code" minOccurs="0"/>
+
+        <xs:element name="complexType" type="pair"/>
+        <xs:element name="separator4" type="xs:string"/>
+        <xs:element name="complexType" type="pair" minOccurs="0"/>
+
+        <xs:group ref="group"/>
+        <xs:element name="separator5" type="xs:string"/>
+        <xs:group ref="group" minOccurs="0"/>
+
+        <!-- not repeated, but a named simple type with maxOccurs -->
+        <xs:element name="unboundedSimpleType" type="code" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>
