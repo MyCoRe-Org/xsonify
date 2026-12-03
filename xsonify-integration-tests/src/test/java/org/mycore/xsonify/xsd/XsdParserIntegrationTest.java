@@ -32,20 +32,22 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
 
         System.out.println(xsd.toTreeString());
 
-        assertEquals(247, modsCounter.get(XsdElement.TYPE).get());
-        assertEquals(61, modsCounter.get(XsdComplexType.TYPE).get());
-        // 30
+        // the counts include the imported xlink schema (xlink-1999_mycore.xsd, the W3C XLink schema), written as
+        // mods + xlink
+        assertEquals(247 + 10, modsCounter.get(XsdElement.TYPE).get());
+        assertEquals(61 + 6, modsCounter.get(XsdComplexType.TYPE).get());
         // - 20 in mods
         // - 6 due to extensions -> temporalDefinition & dateOtherDefinition
-        // - 5 from xml namespace & xlink namespace
-        assertEquals(20 + 6 + 5, modsCounter.get(XsdSimpleType.TYPE).get());
-        assertEquals(3, modsCounter.get(XsdGroup.TYPE).get());
+        // - 3 from xml namespace
+        // - 10 from xlink namespace
+        assertEquals(20 + 6 + 3 + 10, modsCounter.get(XsdSimpleType.TYPE).get());
+        assertEquals(3 + 12, modsCounter.get(XsdGroup.TYPE).get());
         assertEquals(0, modsCounter.get(XsdAll.TYPE).get());
-        assertEquals(16, modsCounter.get(XsdChoice.TYPE).get());
+        assertEquals(16 + 1, modsCounter.get(XsdChoice.TYPE).get());
         // an additional xs:sequence is copied from xs:extension
-        assertEquals(11, modsCounter.get(XsdSequence.TYPE).get());
+        assertEquals(11 + 5, modsCounter.get(XsdSequence.TYPE).get());
         // an additional xs:any is copied from xs:extension
-        assertEquals(2, modsCounter.get(XsdAny.TYPE).get());
+        assertEquals(2 + 3, modsCounter.get(XsdAny.TYPE).get());
         assertEquals(1, modsCounter.get(XsdComplexContent.TYPE).get());
         // 36 + 52 due to extensions
         assertEquals(36 + 52, modsCounter.get(XsdSimpleContent.TYPE).get());

@@ -24,11 +24,13 @@ public class XsdMixedContentDetectorTest extends XsdDetectorTest {
         List<XmlExpandedName> mixed = feature.getMixedContentElements().stream()
             .map(XsdElement::getName)
             .toList();
-        assertEquals(4, mixed.size());
+        assertEquals(6, mixed.size());
         assertTrue(mixed.contains(new XmlExpandedName("extension", "http://www.loc.gov/mods/v3")));
         assertTrue(mixed.contains(new XmlExpandedName("cartographicExtension", "http://www.loc.gov/mods/v3")));
         assertTrue(mixed.contains(new XmlExpandedName("holdingExternal", "http://www.loc.gov/mods/v3")));
         assertTrue(mixed.contains(new XmlExpandedName("accessCondition", "http://www.loc.gov/mods/v3")));
+        assertTrue(mixed.contains(new XmlExpandedName("title", "http://www.w3.org/1999/xlink")));
+        assertTrue(mixed.contains(new XmlExpandedName("resource", "http://www.w3.org/1999/xlink")));
     }
 
     @Test

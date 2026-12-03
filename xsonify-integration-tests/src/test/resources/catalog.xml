@@ -1,23 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
 
-  <system systemId="http://www.loc.gov/mods/xml.xsd" uri="xsd/xml.xsd"/>
+  <!--
+    xml and xlink like mycore-base/catalog.xml: one schema document per namespace. MODS (LoC xlink) and the MyCoRe
+    datamodel (W3C xlink) import different xlink schemas, xlink-1999_mycore.xsd combines them (MCR-2698).
+  -->
+  <system systemId="http://www.w3.org/2001/xml.xsd" uri="xsd/mycore/xml-2009.xsd"/>
+  <system systemId="http://www.w3.org/2009/01/xml.xsd" uri="xsd/mycore/xml-2009.xsd"/>
+  <system systemId="http://www.loc.gov/mods/xml.xsd" uri="xsd/mycore/xml-2009.xsd"/>
+  <system systemId="xml-2001.xsd" uri="xsd/mycore/xml-2009.xsd"/>
+
+  <system systemId="http://www.w3.org/XML/2008/06/xlink.xsd" uri="xsd/mycore/xlink-1999_mycore.xsd"/>
+  <system systemId="http://www.w3.org/1999/xlink.xsd" uri="xsd/mycore/xlink-1999_mycore.xsd"/>
+  <system systemId="http://www.loc.gov/standards/xlink/xlink.xsd" uri="xsd/mycore/xlink-1999_mycore.xsd"/>
+  <system systemId="xlink-2008-06.xsd" uri="xsd/mycore/xlink-1999_mycore.xsd"/>
 
   <!-- mycore -->
   <system systemId="datamodel-jpjournal.xsd" uri="xsd/mycore/datamodel-jpjournal.xsd"/>
   <system systemId="datamodel-mods.xsd" uri="xsd/mycore/datamodel-mods.xsd"/>
   <system systemId="mcrcommon-datamodel.xsd" uri="xsd/mycore/mcrcommon-datamodel.xsd"/>
   <system systemId="MCRCondition.xsd" uri="xsd/mycore/MCRCondition.xsd"/>
-  <system systemId="http://www.w3.org/XML/2008/06/xlink.xsd" uri="xsd/mycore/xlink.xsd"/>
-  <system systemId="http://www.w3.org/2001/xml.xsd" uri="xsd/mycore/xml.xsd"/>
-  <system systemId="xlink-2008-06.xsd" uri="xsd/mycore/xlink.xsd"/>
-  <system systemId="xml-2001.xsd" uri="xsd/mycore/xml.xsd"/>
 
   <!-- mods -->
   <system systemId="http://www.loc.gov/mods/v3" uri="xsd/mods/mods-3-8.xsd"/>
   <system systemId="mods-3-8.xsd" uri="xsd/mods/mods-3-8.xsd"/>
   <system systemId="http://www.loc.gov/standards/mods/v3/mods-3-8.xsd" uri="xsd/mods/mods-3-8.xsd"/>
-  <system systemId="http://www.loc.gov/standards/xlink/xlink.xsd" uri="xsd/mods/xlink-mods.xsd"/>
 
   <!-- test cases -->
   <system systemId="simpleElement.xsd" uri="xsd/test/simpleElement.xsd"/>
