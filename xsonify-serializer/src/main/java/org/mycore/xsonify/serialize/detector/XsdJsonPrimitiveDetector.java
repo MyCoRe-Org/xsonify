@@ -121,17 +121,39 @@ public class XsdJsonPrimitiveDetector implements XsdDetector<XsdJsonPrimitiveDet
             }
             // resolve the path
             List<? extends XsdNode> xsdNodes = xsd.resolvePath(path);
-            XsdNode last = xsdNodes.get(xsdNodes.size() - 1);
-            if (last instanceof XsdReferenceable<?>) {
-                XsdNode reference = ((XsdReferenceable<?>) last).getReference();
-                last = reference != null ? reference : last;
-            }
-            return this.nodeJsonPrimitiveMap.get(last);
+            return detect(xsdNodes.get(xsdNodes.size() - 1));
         } catch (XsdAnyException anyException) {
             return JsonPrimitive.STRING;
         } catch (XsdNoSuchNodeException | XsdAmbiguousNodeException xsdException) {
             throw new XsdDetectorException("Unable to detected primitive for path '" + path + "'", xsdException);
         }
+    }
+
+    /**
+     * Returns the JSON primitive type of an element or attribute declaration which is already resolved, for example
+     * by {@link Xsd#resolveChildElement} or {@link Xsd#resolveAttribute}. References are resolved.
+     *
+     * @param declaration the element or attribute declaration
+     * @return the JSON primitive type, or null if the node is neither an element nor an attribute declaration
+     */
+    public JsonPrimitive detect(XsdNode declaration) {
+        XsdNode node = declaration;
+        if (node instanceof XsdReferenceable<?> referenceable) {
+            XsdNode reference = referenceable.getReference();
+            node = reference != null ? reference : node;
+        }
+        return this.nodeJsonPrimitiveMap.get(node);
+    }
+
+    /**
+     * Returns the JSON primitive type of the attributes the XML specifications define themselves, like
+     * {@code xml:lang} or {@code xsi:nil}. They are known without schema.
+     *
+     * @param attributeName the name of the attribute
+     * @return the JSON primitive type, or null if it is no such attribute
+     */
+    public static JsonPrimitive detectBuiltInAttribute(XmlExpandedName attributeName) {
+        return BUILT_IN_ATTRIBUTES.get(attributeName);
     }
 
     /**

@@ -139,16 +139,45 @@ public class XsdPrefixConflictDetector implements XsdDetector<Boolean> {
     private boolean check(XmlPath path, Map<XsdNode, Map<String, Set<XmlExpandedName>>> nameConflicts)
         throws XsdAnyException, XsdNoSuchNodeException, XsdAmbiguousNodeException {
         List<? extends XsdNode> nodes = xsd.resolvePath(path);
-        XsdNode nodeToCheck = nodes.get(nodes.size() - 1);
+        XsdNode nodeToCheck = nodes.getLast();
         if (nodes.size() == 1) {
             return false;
         }
         XsdNode parent = nodes.get(nodes.size() - 2);
+        return hasConflict(nameConflicts, parent, nodeToCheck);
+    }
+
+    /**
+     * Checks if a child element declaration shares its local name with another element of its parent, both already
+     * resolved, for example by {@link Xsd#resolveChildElement}.
+     *
+     * @param parent  the declaration of the parent element
+     * @param element the declaration of the child element
+     * @return true if the prefix of the child element is required to tell it apart
+     */
+    public boolean hasElementConflict(XsdElement parent, XsdElement element) {
+        return hasConflict(this.elementNameConflicts, parent, element);
+    }
+
+    /**
+     * Checks if an attribute declaration shares its local name with another attribute of its element, both already
+     * resolved, for example by {@link Xsd#resolveAttribute}.
+     *
+     * @param element   the declaration of the element
+     * @param attribute the declaration of the attribute
+     * @return true if the prefix of the attribute is required to tell it apart
+     */
+    public boolean hasAttributeConflict(XsdElement element, XsdAttribute attribute) {
+        return hasConflict(this.attributeNameConflicts, element, attribute);
+    }
+
+    private static boolean hasConflict(Map<XsdNode, Map<String, Set<XmlExpandedName>>> nameConflicts,
+        XsdNode parent, XsdNode node) {
         Map<String, Set<XmlExpandedName>> conflicts = nameConflicts.get(parent);
         if (conflicts == null) {
             return false;
         }
-        return conflicts.containsKey(nodeToCheck.getName().local());
+        return conflicts.containsKey(node.getName().local());
     }
 
 }
