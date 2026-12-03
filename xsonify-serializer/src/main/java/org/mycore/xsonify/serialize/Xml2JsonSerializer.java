@@ -121,11 +121,6 @@ public class Xml2JsonSerializer extends SerializerBase {
         // ATTRIBUTES
         handleAttributes(context);
 
-        // INDEX
-        if (context.parentContext() != null && context.parentContext().useIndex()) {
-            context.json().put(style().indexKey(), context.getPositionInParent());
-        }
-
         // MIXED CONTENT
         if (hasMixedContent(context)) {
             handleMixedContent(context);
@@ -137,8 +132,13 @@ public class Xml2JsonSerializer extends SerializerBase {
             handleText(context);
         }
 
+        // ORDER
+        ArrayNode order = getOrder(context);
+        if (order != null) {
+            context.json().set(style().orderKey(), order);
+        }
+
         // CHILDREN
-        context.setUseIndex(useIndex(context));
         for (List<SerializationContext> childContextList : context.getGroupedChildren()) {
             SerializationContext firstChildContext = childContextList.get(0);
             String name = getName(firstChildContext);
@@ -277,10 +277,6 @@ public class Xml2JsonSerializer extends SerializerBase {
         if (SerializerSettings.PlainTextHandling.ALWAYS_WRAP.equals(settings().plainTextHandling())) {
             return false;
         }
-        // INDEX
-        if (context.parentContext() != null && context.parentContext().useIndex()) {
-            return false;
-        }
         // SIMPLETYPE
         if (isSimpleType(context)) {
             return true;
@@ -339,20 +335,32 @@ public class Xml2JsonSerializer extends SerializerBase {
 
     /**
      * Children are grouped by name in json. If siblings with the same name are not adjacent, the grouping changes
-     * their order. In this case all children get an index, so the original order can be restored. This applies to
-     * every content model: the order can be significant in an unbounded xs:choice (e.g. the subdivisions of
-     * mods:subject) as well as in xs:sequence or xs:any content.
+     * their order. In this case the parent gets the names of its children in document order, so the original order
+     * can be restored. This applies to every content model: the order can be significant in an unbounded xs:choice
+     * (e.g. the subdivisions of mods:subject) as well as in xs:sequence or xs:any content. The children themselves
+     * are serialized the same way as without order.
+     *
+     * @return the names of the children in document order, or null if the grouping retains the order
      */
-    private boolean useIndex(SerializationContext context) throws XsdDetectorException {
-        int index = 0;
+    private ArrayNode getOrder(SerializationContext context) throws XsdDetectorException {
+        List<SerializationContext> children = context.getChildren();
+        int position = 0;
+        boolean orderChanged = false;
         for (List<SerializationContext> childContextList : context.getGroupedChildren()) {
             for (SerializationContext childContext : childContextList) {
-                if (childContext.positionInParent != index++) {
-                    return true;
+                if (children.get(position++) != childContext) {
+                    orderChanged = true;
                 }
             }
         }
-        return false;
+        if (!orderChanged) {
+            return null;
+        }
+        ArrayNode order = MAPPER.createArrayNode();
+        for (SerializationContext childContext : children) {
+            order.add(getName(childContext));
+        }
+        return order;
     }
 
     private void handleNamespaceDeclaration(SerializationContext context) {
@@ -481,10 +489,9 @@ public class Xml2JsonSerializer extends SerializerBase {
         private final SerializationContext parent;
         private XsdElement xsdElement;
         private final ObjectNode json;
-        private final Integer positionInParent;
         private List<SerializationContext> children;
         private Collection<List<SerializationContext>> groupedChildren;
-        private boolean useIndex;
+        private boolean xsAnyContent;
         private final boolean omitElementPrefix;
 
         public SerializationContext(XmlElement element) throws XsdDetectorException {
@@ -499,12 +506,15 @@ public class Xml2JsonSerializer extends SerializerBase {
             this.groupedChildren = null;
             try {
                 this.xsdElement = xsd().resolveXmlElement(element);
+            } catch (XsdAnyException anyException) {
+                // the path to this element runs through xs:any
+                this.xsdElement = null;
+                this.xsAnyContent = true;
             } catch (XsdException resolveException) {
+                // not defined by the schema (invalid document) or ambiguous
                 this.xsdElement = null;
             }
             this.json = MAPPER.createObjectNode();
-            this.positionInParent = parentContext != null ? parentContext().xmlElement().indexOfElement(element) : null;
-            this.useIndex = false;
             this.omitElementPrefix = omitPrefix(element);
         }
 
@@ -533,12 +543,13 @@ public class Xml2JsonSerializer extends SerializerBase {
         }
 
         /**
-         * Content of xs:any has no xsd definition.
+         * Content of xs:any has no xsd definition. Elements which are not defined by the schema for other reasons
+         * (invalid document) are not xs:any content.
          *
          * @return true if this element is part of xs:any content, at any depth
          */
         public boolean isXsAnyContent() {
-            return xsdElement == null && parent != null;
+            return xsAnyContent;
         }
 
         /**
@@ -546,10 +557,6 @@ public class Xml2JsonSerializer extends SerializerBase {
          */
         public boolean isXsAnyContentRoot() {
             return isXsAnyContent() && !parent.isXsAnyContent();
-        }
-
-        public Integer getPositionInParent() {
-            return positionInParent;
         }
 
         public List<SerializationContext> getChildren() throws XsdDetectorException {
@@ -564,14 +571,6 @@ public class Xml2JsonSerializer extends SerializerBase {
                 buildGroupedChildren();
             }
             return this.groupedChildren;
-        }
-
-        public boolean useIndex() {
-            return this.useIndex;
-        }
-
-        public void setUseIndex(boolean useIndex) {
-            this.useIndex = useIndex;
         }
 
         private void buildChildren() throws XsdDetectorException {

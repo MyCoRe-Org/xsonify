@@ -17,6 +17,7 @@ import org.mycore.xsonify.xml.XmlSaxParser;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -98,6 +99,96 @@ public class SerializerRegressionTest {
         }
     }
 
+    /**
+     * Children are grouped by name in json. If that changes their order, the parent gets the names of its children
+     * in document order. The children themselves keep the json shape they have without order, e.g. plain strings.
+     * The order of an unbounded xs:choice is significant (the subdivisions of mods:subject).
+     */
+    @Test
+    public void choiceOrder() throws Exception {
+        XmlDocument xml = parse("""
+            <root>
+              <subject>
+                <topic>a</topic>
+                <geographic>b</geographic>
+                <topic>c</topic>
+              </subject>
+            </root>""");
+
+        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+
+        assertEquals("""
+            {"$order":["topic","geographic","topic"],"topic":["a","c"],"geographic":["b"]}""",
+            json.get("subject").toString());
+        for (SerializerSettings.PlainTextHandling plainTextHandling : SerializerSettings.PlainTextHandling.values()) {
+            SerializerSettings settings = new SerializerSettingsBuilder()
+                .plainTextHandling(plainTextHandling)
+                .build();
+            assertRoundTrip(xml, settings);
+        }
+    }
+
+    /**
+     * No order is written if the grouping by name keeps the order of the children.
+     */
+    @Test
+    public void noOrderIfGroupingKeepsOrder() throws Exception {
+        XmlDocument xml = parse("""
+            <root>
+              <subject>
+                <topic>a</topic>
+                <topic>c</topic>
+                <geographic>b</geographic>
+              </subject>
+            </root>""");
+
+        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+
+        assertEquals("""
+            {"topic":["a","c"],"geographic":["b"]}""", json.get("subject").toString());
+        assertRoundTrip(xml, new SerializerSettings());
+    }
+
+    /**
+     * xsonify 1.1 wrote the position of each element in its parent. Such json is still read.
+     */
+    @Test
+    public void indexOfXsonify11() throws Exception {
+        String json = """
+            {"subject":{
+              "topic":[{"$":"a","$index":0},{"$":"c","$index":2}],
+              "geographic":{"$":"b","$index":1}
+            }}""";
+
+        assertJson2Xml(json, "<root><subject><topic>a</topic><geographic>b</geographic><topic>c</topic></subject></root>");
+    }
+
+    /**
+     * A client may edit the json without updating the order: names without a remaining element are skipped, and
+     * elements missing in the order are appended.
+     */
+    @Test
+    public void lenientOrder() throws Exception {
+        String json = """
+            {"subject":{
+              "$order":["geographic","unknown","topic","geographic"],
+              "topic":["a","c"],
+              "geographic":"b",
+              "temporal":"t"
+            }}""";
+
+        assertJson2Xml(json, "<root><subject><geographic>b</geographic><topic>a</topic><topic>c</topic>"
+            + "<temporal>t</temporal></subject></root>");
+    }
+
+    private static void assertJson2Xml(String json, String expectedXml) throws Exception {
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, new SerializerSettings());
+        json2xml.setRootName(new XmlName("root", XmlNamespace.EMPTY));
+        XmlDocument xml = json2xml.serialize((ObjectNode) new ObjectMapper().readTree(json));
+
+        assertXmlEquals(parse(expectedXml), xml, json);
+    }
+
     private static void assertRoundTrip(XmlDocument xml, SerializerSettings settings) throws Exception {
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
 
@@ -105,12 +196,15 @@ public class SerializerRegressionTest {
         json2xml.setRootName(new XmlName("root", XmlNamespace.EMPTY));
         XmlDocument roundTripped = json2xml.serialize(json);
 
+        assertXmlEquals(xml, roundTripped, json.toPrettyString());
+    }
+
+    private static void assertXmlEquals(XmlDocument expected, XmlDocument actual, String json) {
         XmlEqualityChecker.EqualityResult result = new XmlEqualityChecker()
-            .setIgnoreOrder(true)
             .setNormalizeText(true)
-            .equalsWithResult(xml.getRoot(), roundTripped.getRoot());
-        assertTrue(result.isEqual(), () -> result.getDifference() + "\njson: " + json.toPrettyString()
-            + "\nxml: " + roundTripped.toXml(true));
+            .equalsWithResult(expected.getRoot(), actual.getRoot());
+        assertTrue(result.isEqual(), () -> result.getDifference() + "\njson: " + json
+            + "\nxml: " + actual.toXml(true));
     }
 
     private static XmlDocument parse(String xml) throws Exception {

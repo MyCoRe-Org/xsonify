@@ -9,7 +9,10 @@ package org.mycore.xsonify.serialize;
  * @param textKey                    Key used for text content in the resulting JSON.
  * @param mixedContentKey            Key used for mixed content in the resulting JSON.
  * @param mixedContentElementNameKey Key used for the element name in mixed content in the resulting JSON.
- * @param indexKey                   Key used for the elements position in parent. Relevant for xs:sequence.
+ * @param indexKey                   Key for the position of an element in its parent. Only read, for json written
+ *                                   by xsonify 1.1, which retained the order of xs:sequence this way.
+ * @param orderKey                   Key for the names of the child elements in document order. Only written if
+ *                                   grouping the children by name changes their order.
  */
 public record SerializerStyle(
     String attributePrefix,
@@ -17,7 +20,8 @@ public record SerializerStyle(
     String textKey,
     String mixedContentKey,
     String mixedContentElementNameKey,
-    String indexKey
+    String indexKey,
+    String orderKey
 ) {
 
     /**
@@ -30,8 +34,17 @@ public record SerializerStyle(
             "$",
             "$content",
             "$name",
-            "$index"
+            "$index",
+            "$order"
         );
+    }
+
+    /**
+     * Constructor of xsonify 1.1, uses the default order key "$order".
+     */
+    public SerializerStyle(String attributePrefix, String xmlnsPrefix, String textKey, String mixedContentKey,
+        String mixedContentElementNameKey, String indexKey) {
+        this(attributePrefix, xmlnsPrefix, textKey, mixedContentKey, mixedContentElementNameKey, indexKey, "$order");
     }
 
 }

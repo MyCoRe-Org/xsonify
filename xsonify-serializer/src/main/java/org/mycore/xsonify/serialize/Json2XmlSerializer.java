@@ -1,8 +1,10 @@
 package org.mycore.xsonify.serialize;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -304,6 +306,12 @@ public class Json2XmlSerializer extends SerializerBase {
                 serializationNode.mixedContent = entry.getValue();
             } else if (entry.getKey().equals(style().indexKey())) {
                 serializationNode.index = entry.getValue().asInt();
+            } else if (entry.getKey().equals(style().orderKey())) {
+                if (entry.getValue().isArray()) {
+                    List<String> order = new ArrayList<>();
+                    entry.getValue().forEach(name -> order.add(name.asText()));
+                    serializationNode.order = order;
+                }
             } else {
                 serializationNode.children.put(entry.getKey(), entry.getValue());
             }
@@ -445,7 +453,8 @@ public class Json2XmlSerializer extends SerializerBase {
     private void handleText(SerializationContext context) {
         XmlElement element = context.element();
         SerializationNode serializationNode = context.jsonNode();
-        if (serializationNode.getText() != null) {
+        // an empty text ("" in json, e.g. for <a/> with PlainTextHandling.SIMPLIFY_IF_POSSIBLE) adds no text node
+        if (serializationNode.getText() != null && !serializationNode.getText().isEmpty()) {
             element.setText(serializationNode.getText());
         }
     }
@@ -454,19 +463,49 @@ public class Json2XmlSerializer extends SerializerBase {
         for (Map.Entry<String, JsonNode> child : context.jsonNode().getChildren().entrySet()) {
             serializeElement(child.getKey(), child.getValue(), context);
         }
+        List<String> order = context.jsonNode().getOrder();
+        if (order != null) {
+            sortChildren(context, sortByOrder(context.children(), order));
+            return;
+        }
+        // json of xsonify 1.1: each child has its position in the parent
         boolean sortByIndex = context.children().stream()
             .map(SerializationContext::jsonNode)
             .map(SerializationNode::getIndex)
             .anyMatch(Objects::nonNull);
         if (sortByIndex) {
-            List<SerializationContext> childContextList = context.children();
+            List<SerializationContext> childContextList = new ArrayList<>(context.children());
             childContextList.sort(Comparator.comparing(c -> c.jsonNode().index,
                 Comparator.nullsLast(Comparator.naturalOrder())));
-            List<XmlElement> sortedChildren = childContextList.stream()
-                .map(SerializationContext::element)
-                .toList();
-            context.element().sort(sortedChildren);
+            sortChildren(context, childContextList);
         }
+    }
+
+    /**
+     * Sorts the children by the names in the order list. The order list is applied leniently, so a client can edit
+     * the json without updating it: names without a remaining child are skipped, and children not referenced by
+     * the order list are appended in json order.
+     */
+    private static List<SerializationContext> sortByOrder(List<SerializationContext> children, List<String> order) {
+        Map<String, Deque<SerializationContext>> childrenByName = new LinkedHashMap<>();
+        for (SerializationContext child : children) {
+            childrenByName.computeIfAbsent(child.jsonNode().getJsonKey(), name -> new ArrayDeque<>()).add(child);
+        }
+        List<SerializationContext> sorted = new ArrayList<>(children.size());
+        for (String name : order) {
+            Deque<SerializationContext> sameName = childrenByName.get(name);
+            if (sameName != null && !sameName.isEmpty()) {
+                sorted.add(sameName.poll());
+            }
+        }
+        childrenByName.values().forEach(sorted::addAll);
+        return sorted;
+    }
+
+    private static void sortChildren(SerializationContext context, List<SerializationContext> sorted) {
+        context.children().clear();
+        context.children().addAll(sorted);
+        context.element().sort(sorted.stream().map(SerializationContext::element).toList());
     }
 
     /**
@@ -790,15 +829,18 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private static class SerializationNode {
 
+        private final String jsonKey;
         private final XmlQualifiedName name;
         private String text;
         private JsonNode mixedContent;
         private Integer index;
+        private List<String> order;
         private final Map<String, JsonNode> children;
         private final Map<String, XmlNamespace> namespaces;
         private final Map<String, String> attributes;
 
         public SerializationNode(String name) {
+            this.jsonKey = name;
             this.name = XmlQualifiedName.of(name);
             this.children = new LinkedHashMap<>();
             this.namespaces = new LinkedHashMap<>();
@@ -834,6 +876,14 @@ public class Json2XmlSerializer extends SerializerBase {
 
         public Integer getIndex() {
             return index;
+        }
+
+        public List<String> getOrder() {
+            return order;
+        }
+
+        public String getJsonKey() {
+            return jsonKey;
         }
 
     }

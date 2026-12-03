@@ -122,7 +122,13 @@ SerializerStyle defines stylistic aspects of the JSON output, such as prefixes a
 - **textKey:** Key used for text content (default is "$").
 - **mixedContentKey:** Key used for mixed content (default is "$content").
 - **mixedContentElementNameKey:** Key for element names in mixed content (default is "$name").
-- **indexKey:** Key for element positions in sequences (default is "$index").
+- **indexKey:** Key for element positions, only read for json written by xsonify 1.1 (default is "$index").
+- **orderKey:** Key for the names of the child elements in document order (default is "$order").
+  Children are grouped by name in json. If the grouping changes their order, the parent gets this key, so the
+  original order can be restored:
+  `{"$order": ["topic", "geographic", "topic"], "topic": ["a", "c"], "geographic": ["b"]}`.
+  When converting json to xml, names without a remaining element are skipped and elements missing in the
+  order are appended.
 
 ```java
 SerializerStyle style = new SerializerStyle(
@@ -131,6 +137,7 @@ SerializerStyle style = new SerializerStyle(
     "_text",  // textKey
     "_content", // mixedContentKey
     "_element", // mixedContentElementNameKey
-    "_idx"     // indexKey
+    "_idx",    // indexKey
+    "_order"   // orderKey
 );
 ```

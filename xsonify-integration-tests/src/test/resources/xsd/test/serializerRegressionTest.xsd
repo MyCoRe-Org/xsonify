@@ -6,6 +6,16 @@
       <xs:sequence>
         <xs:element name="flag" type="xs:boolean" minOccurs="0" maxOccurs="unbounded"/>
         <xs:element name="double" type="xs:double" minOccurs="0" maxOccurs="unbounded"/>
+        <!-- unbounded choice, the order of the children is significant (like mods:subject) -->
+        <xs:element name="subject" minOccurs="0">
+          <xs:complexType>
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+              <xs:element name="topic" type="xs:string"/>
+              <xs:element name="geographic" type="xs:string"/>
+              <xs:element name="temporal" type="xs:string"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
         <!-- non-mixed xs:any container -->
         <xs:element name="extension" minOccurs="0">
           <xs:complexType>
