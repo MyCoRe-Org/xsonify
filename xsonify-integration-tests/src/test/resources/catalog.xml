@@ -53,4 +53,6 @@
 
   <system systemId="orderTest.xsd" uri="xsd/test/orderTest.xsd"/>
 
+  <system systemId="qualifiedAttributeTest.xsd" uri="xsd/test/qualifiedAttributeTest.xsd"/>
+
 </catalog>

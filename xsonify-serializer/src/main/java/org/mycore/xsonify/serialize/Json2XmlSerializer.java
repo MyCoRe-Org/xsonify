@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
@@ -367,10 +369,10 @@ public class Json2XmlSerializer extends SerializerBase {
                 if (fixedValue == null) {
                     continue;
                 }
+                // set directly: the local name alone may match another attribute
                 XsdAttribute fixedAttribute = attribute.getReferenceOrSelf();
-                XmlNamespace namespace = getNamespaceForUri(fixedAttribute.getUri(), context);
-                XmlQualifiedName name = new XmlQualifiedName(namespace.prefix(), fixedAttribute.getLocalName());
-                handleAttribute(context, name.toString(), fixedValue);
+                context.element().setAttribute(fixedAttribute.getLocalName(), fixedValue,
+                    getAttributeNamespace(fixedAttribute, context));
             }
         }
         // json attributes
@@ -404,11 +406,69 @@ public class Json2XmlSerializer extends SerializerBase {
             return;
         }
         XsdAttribute attributeNode = getAttributeNode(context, attributeName);
-        String attributeNamespaceUri = attributeNode.getUri();
-        String elementNamespaceUri = context.element().getNamespace().uri();
-        XmlNamespace attributeNamespace = elementNamespaceUri.equals(attributeNamespaceUri) ? XmlNamespace.EMPTY
-            : getNamespaceForUri(attributeNamespaceUri, context);
-        element.setAttribute(attributeName, attributeValue, attributeNamespace);
+        element.setAttribute(attributeName, attributeValue, getAttributeNamespace(attributeNode, context));
+    }
+
+    /**
+     * Returns the namespace of an attribute: empty if the attribute is unqualified, otherwise its namespace with a
+     * prefix (an attribute can't use the default namespace).
+     *
+     * @param attribute the attribute declaration, references resolved
+     * @param context   the context of the element of the attribute
+     * @return the namespace of the attribute
+     */
+    private XmlNamespace getAttributeNamespace(XsdAttribute attribute, SerializationContext context) {
+        String uri = attribute.getUri();
+        if (uri == null || uri.isEmpty() || !isQualified(attribute)) {
+            return XmlNamespace.EMPTY;
+        }
+        if (XmlNamespace.XML.uri().equals(uri)) {
+            return XmlNamespace.XML;
+        }
+        Map<String, XmlNamespace> namespacesInScope = context.element().getNamespacesInScope();
+        // a prefix in scope first, then the namespace map, then the schema (expensive, so only if needed)
+        List<Supplier<Stream<XmlNamespace>>> sources = List.of(
+            () -> namespacesInScope.values().stream(),
+            () -> defaultNamespaceMap.values().stream(),
+            () -> xsd().collectNamespaces().values().stream().flatMap(Set::stream));
+        for (Supplier<Stream<XmlNamespace>> source : sources) {
+            XmlNamespace namespace = source.get()
+                .filter(candidate -> uri.equals(candidate.uri()) && !candidate.prefix().isEmpty())
+                // the prefix must not be bound to another namespace already
+                .filter(candidate -> {
+                    XmlNamespace inScope = namespacesInScope.get(candidate.prefix());
+                    return inScope == null || uri.equals(inScope.uri());
+                })
+                .findFirst()
+                .orElse(null);
+            if (namespace != null) {
+                return namespace;
+            }
+        }
+        // no prefix known: generate one which isn't in use
+        int i = 0;
+        while (namespacesInScope.containsKey("ns" + i)) {
+            i++;
+        }
+        return new XmlNamespace("ns" + i, uri);
+    }
+
+    /**
+     * Checks if an attribute declaration is qualified: global, or local with {@code form} or
+     * {@code attributeFormDefault} "qualified". The uri of a local attribute isn't enough, because it is the target
+     * namespace of its schema document even if the attribute is unqualified.
+     */
+    private static boolean isQualified(XsdAttribute attribute) {
+        XmlElement declaration = attribute.getElement();
+        XmlElement parent = declaration.getParent();
+        if (parent != null && "schema".equals(parent.getLocalName())) {
+            return true;
+        }
+        String form = declaration.getAttribute("form");
+        if (form != null && !form.isEmpty()) {
+            return "qualified".equals(form);
+        }
+        return "qualified".equals(declaration.getDocument().getRoot().getAttribute("attributeFormDefault"));
     }
 
     private XsdAttribute getAttributeNode(SerializationContext context, String attributeName)
@@ -432,7 +492,11 @@ public class Json2XmlSerializer extends SerializerBase {
         List<XsdAttribute> attributeNodes = XsdAttribute.resolveReferences(
             context.xsdElement().collectAttributes(qualifiedName.localName()));
         if (attributeNodes.size() > 1) {
-            attributeNodes = attributeNodes.stream()
+            // a name without prefix is the unqualified attribute
+            List<XsdAttribute> unqualified = attributeNodes.stream()
+                .filter(attributeNode -> !isQualified(attributeNode))
+                .toList();
+            attributeNodes = !unqualified.isEmpty() ? unqualified : attributeNodes.stream()
                 .filter(attributeNode -> elementNamespaceUri.equals(attributeNode.getUri()))
                 .toList();
         }
@@ -447,7 +511,7 @@ public class Json2XmlSerializer extends SerializerBase {
         if (attributeNodes.isEmpty()) {
             throw new SerializationException("Invalid '" + attributeName + "' attribute found in " + element.getName());
         }
-        return attributeNodes.get(0);
+        return attributeNodes.getFirst();
     }
 
     private void handleText(SerializationContext context) {

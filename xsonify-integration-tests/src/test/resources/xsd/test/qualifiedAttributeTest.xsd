@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- attributes in a namespace, which the json has without prefix (no prefix conflict) -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:q="https://test.com/qualified"
+           targetNamespace="https://test.com/qualified" elementFormDefault="qualified">
+
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="http://www.w3.org/2001/xml.xsd"/>
+
+  <xs:attribute name="global" type="xs:string"/>
+  <xs:attribute name="type" type="xs:string"/>
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="q:element" maxOccurs="unbounded"/>
+        <xs:element ref="q:fixedElement" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="element">
+    <xs:complexType>
+      <!-- global attribute in the namespace of the element: qualified -->
+      <xs:attribute ref="q:global"/>
+      <!-- attribute of the xml namespace -->
+      <xs:attribute ref="xml:lang"/>
+      <!-- local attribute: unqualified -->
+      <xs:attribute name="local" type="xs:string"/>
+      <!-- local attribute, qualified by form -->
+      <xs:attribute name="form" type="xs:string" form="qualified"/>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- a fixed global attribute next to a local attribute with the same local name -->
+  <xs:element name="fixedElement">
+    <xs:complexType>
+      <xs:attribute ref="q:type" fixed="fixedValue"/>
+      <xs:attribute name="type" type="xs:string"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>
