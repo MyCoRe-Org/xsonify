@@ -23,13 +23,9 @@ import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xml.XmlText;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAnyException;
-import org.mycore.xsonify.xsd.XsdBuiltInDatatypes;
+import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdException;
-import org.mycore.xsonify.xsd.node.XsdAttribute;
-import org.mycore.xsonify.xsd.node.XsdDatatype;
-import org.mycore.xsonify.xsd.node.XsdElement;
-import org.mycore.xsonify.xsd.node.XsdNode;
-import org.mycore.xsonify.xsd.node.XsdSimpleType;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -304,7 +300,11 @@ public class Xml2JsonSerializer extends SerializerBase {
             return true;
         }
         if (this.repeatableElementDetector() != null) {
-            return this.repeatableElementDetector().detect(childContextList.get(0).xmlElement());
+            SerializationContext child = childContextList.get(0);
+            // content of xs:any and the children of elements the schema doesn't know are not repeatable
+            XsdElementDeclaration parent = child.parentContext().xsdElement();
+            return parent != null
+                && this.repeatableElementDetector().isRepeatable(parent, child.xmlElement().getExpandedName());
         }
         return SerializerSettings.JsonStructure.ENFORCE_ARRAY.equals(settings().jsonStructure());
     }
@@ -352,23 +352,7 @@ public class Xml2JsonSerializer extends SerializerBase {
             // no schema definition available (e.g. content of xs:any) -> the type is unknown
             return false;
         }
-        XsdElement xsdElement = context.xsdElement().getReferenceOrSelf();
-        // check @type
-        String type = xsdElement.getElement().getAttribute("type", XmlNamespace.EMPTY.uri());
-        if (type != null) {
-            if (XsdBuiltInDatatypes.is(XmlExpandedName.of(type))) {
-                return true;
-            }
-            XsdDatatype datatype = xsdElement.getDatatype();
-            return XsdSimpleType.TYPE.equals(datatype.getType());
-        }
-        // check first child
-        if (xsdElement.getChildren().isEmpty()) {
-            throw new SerializationException("XsdNode has neither @type nor any children '" + xsdElement + "'.");
-        }
-        XsdNode child = xsdElement.getChildren().get(0);
-        // TODO extension/restriction
-        return XsdSimpleType.TYPE.equals(child.getType());
+        return context.xsdElement().hasSimpleType();
     }
 
     /**
@@ -432,15 +416,16 @@ public class Xml2JsonSerializer extends SerializerBase {
 
     private void handleAttributes(SerializationContext context) throws XsdDetectorException {
         for (XmlAttribute attribute : context.xmlElement().getAttributes()) {
-            XsdAttribute xsdAttribute = null;
+            XsdAttributeDeclaration xsdAttribute = null;
             if (context.xsdElement() != null) {
-                xsdAttribute = context.xsdElement().getXsdAttribute(attribute.getExpandedName());
+                xsdAttribute = context.xsdElement().getAttribute(attribute.getExpandedName());
             }
             handleAttribute(context, attribute, xsdAttribute);
         }
     }
 
-    private void handleAttribute(SerializationContext context, XmlAttribute attribute, XsdAttribute xsdAttribute)
+    private void handleAttribute(SerializationContext context, XmlAttribute attribute,
+        XsdAttributeDeclaration xsdAttribute)
         throws XsdDetectorException {
         ResolvedAttribute resolved = resolveAttribute(context, attribute);
         final String attributeName = getAttributeName(context, attribute, resolved);
@@ -448,7 +433,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         FixedAttributeHandling fixedAttributeHandling = settings().fixedAttributeHandling();
         if ((FixedAttributeHandling.OMIT_FULLY.equals(fixedAttributeHandling) ||
             FixedAttributeHandling.OMIT_IN_JSON.equals(fixedAttributeHandling))
-            && xsdAttribute != null && xsdAttribute.getEffectiveFixedValue() != null) {
+            && xsdAttribute != null && xsdAttribute.getFixedValue() != null) {
             return;
         }
         XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = detectJsonPrimitive(attribute, resolved);
@@ -473,8 +458,7 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     /**
-     * Resolves an attribute against the declaration of its element, with the same result as resolving the path of
-     * the attribute from the root ({@link Xsd#resolvePath(XmlPath)}).
+     * Resolves an attribute against the declaration of its element.
      */
     private ResolvedAttribute resolveAttribute(SerializationContext context, XmlAttribute attribute) {
         if (context.isXsAnyContent()) {
@@ -484,8 +468,8 @@ public class Xml2JsonSerializer extends SerializerBase {
             return new ResolvedAttribute(null, false, context.resolveException());
         }
         try {
-            return new ResolvedAttribute(xsd().resolveAttribute(context.xsdElement(), attribute.getName()), false,
-                null);
+            return new ResolvedAttribute(
+                xsd().resolveAttributeDeclaration(context.xsdElement(), attribute.getName()), false, null);
         } catch (XsdAnyException anyException) {
             return new ResolvedAttribute(null, true, null);
         } catch (XsdException xsdException) {
@@ -500,7 +484,8 @@ public class Xml2JsonSerializer extends SerializerBase {
      * @param xsAny             true if the attribute is allowed by xs:any or xs:anyAttribute, without declaration
      * @param resolveException  why the attribute couldn't be resolved otherwise
      */
-    private record ResolvedAttribute(XsdAttribute declaration, boolean xsAny, XsdException resolveException) {
+    private record ResolvedAttribute(XsdAttributeDeclaration declaration, boolean xsAny,
+        XsdException resolveException) {
     }
 
     private void handleMixedContent(SerializationContext context)
@@ -574,7 +559,7 @@ public class Xml2JsonSerializer extends SerializerBase {
 
         private final XmlElement xmlElement;
         private final SerializationContext parent;
-        private XsdElement xsdElement;
+        private XsdElementDeclaration xsdElement;
         private final ObjectNode json;
         private List<SerializationContext> children;
         private Collection<List<SerializationContext>> groupedChildren;
@@ -598,8 +583,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         }
 
         /**
-         * Resolves the declaration of this element relative to the declaration of the parent element. This gives the
-         * same result as resolving the path from the root ({@link Xsd#resolveXmlElement(XmlElement)}), but each
+         * Resolves the declaration of this element relative to the declaration of the parent element, so each
          * element is resolved only once.
          */
         private void resolveXsdElement() {
@@ -614,8 +598,8 @@ public class Xml2JsonSerializer extends SerializerBase {
                 return;
             }
             try {
-                this.xsdElement = parent == null ? xsd().resolveRootElement(xmlElement.getName())
-                    : xsd().resolveChildElement(parent.xsdElement, xmlElement.getName());
+                this.xsdElement = parent == null ? xsd().resolveRootDeclaration(xmlElement.getName())
+                    : xsd().resolveChildDeclaration(parent.xsdElement, xmlElement.getName());
             } catch (XsdAnyException anyException) {
                 // this element is content of xs:any
                 this.xsAnyContent = true;
@@ -633,7 +617,7 @@ public class Xml2JsonSerializer extends SerializerBase {
             return parent;
         }
 
-        public XsdElement xsdElement() {
+        public XsdElementDeclaration xsdElement() {
             return xsdElement;
         }
 

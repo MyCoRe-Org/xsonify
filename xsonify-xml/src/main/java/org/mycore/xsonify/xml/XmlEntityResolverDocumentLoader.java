@@ -49,15 +49,29 @@ public class XmlEntityResolverDocumentLoader implements XmlDocumentLoader {
         return this.xmlParser.parse(uri.toURL());
     }
 
-    private InputSource loadSource(String systemId) throws IOException, SAXException {
+    /**
+     * Resolves the system identifier with the EntityResolver provided in the constructor.
+     *
+     * @param systemId The system identifier of the XML document.
+     * @return The resolved source.
+     * @throws IOException  If the system identifier can't be resolved.
+     * @throws SAXException If the EntityResolver fails.
+     */
+    @Override
+    public InputSource loadSource(String systemId) throws IOException, SAXException {
+        InputSource source;
         if (entityResolver instanceof EntityResolver2) {
-            return ((EntityResolver2) entityResolver).resolveEntity(null, null, null, systemId);
+            source = ((EntityResolver2) entityResolver).resolveEntity(null, null, null, systemId);
         } else {
             //  if (includeURI is not absolute) {
             //    includeURI = resolve(baseURI, includeURI)
             //  }
-            return entityResolver.resolveEntity(null, systemId);
+            source = entityResolver.resolveEntity(null, systemId);
         }
+        if (source == null) {
+            throw new IOException("Unable to resolve " + systemId);
+        }
+        return source;
     }
 
 }

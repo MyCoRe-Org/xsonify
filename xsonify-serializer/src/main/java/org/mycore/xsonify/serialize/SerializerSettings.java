@@ -128,8 +128,8 @@ public record SerializerSettings(
          */
         ALWAYS_WRAP,
         /**
-         * Text will be simplified if it's of type xs:simpleType. This includes all types of
-         * {@link org.mycore.xsonify.xsd.XsdBuiltInDatatypes}.
+         * Text will be simplified if it's of type xs:simpleType. This includes all built-in datatypes of XML
+         * Schema.
          */
         SIMPLIFY_SIMPLETYPE,
         /**
@@ -189,7 +189,7 @@ public record SerializerSettings(
      *     <li>if {@link NamespaceDeclaration#OMIT} is set</li>
      *     <li>in the JSON -> XML serialisation process</li>
      * </ul>
-     * Due to the lack of a XsdNode it is impossible to determine what namespace to use for an element.
+     * Due to the lack of an element declaration it is impossible to determine what namespace to use for an element.
      */
     public enum XsAnyNamespaceStrategy {
         /**

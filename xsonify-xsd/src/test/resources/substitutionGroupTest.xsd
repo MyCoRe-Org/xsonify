@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <!-- an abstract head: only the members can appear -->
+  <xs:element name="shape" abstract="true" type="xs:string"/>
+  <xs:element name="circle" substitutionGroup="shape" type="xs:string"/>
+  <xs:element name="square" substitutionGroup="shape" type="xs:string"/>
+
+  <!-- a member of a member -->
+  <xs:element name="roundedSquare" substitutionGroup="square" type="xs:string"/>
+
+  <xs:element name="drawing">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="xs:string"/>
+        <xs:element ref="shape" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="frame">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="square"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

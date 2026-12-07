@@ -1,74 +1,101 @@
 # xsonify-xsd
 
-The **XSD API** module in **xsonify** is designed to parse, process, and provide access to the structure of XML Schema
-Definition (XSD) files. This module allows to interact with XSD elements, attributes, types, and other schema
-constructs through a Java API.
+The **XSD API** module in **xsonify** loads XML Schema Definition (XSD) files and gives access to the declarations of the
+elements and attributes which can appear in a document: their content models, attributes and simple types. The
+serializer uses it to decide how XML is turned into JSON and back.
 
-## Key Features
-
-- **XSD Parsing**: Parse XSD files and load them as structured, accessible Java objects.
-- **Node Resolution**: Retrieve elements, attributes, and other XSD nodes by their type, name, or namespace.
-- **Namespace Management**: Collect and manage namespaces defined within the XSD schema.
-- **Schema Navigation**: Traverse and collect nodes within the XSD schema tree, including support for hierarchical,
-  grouped nodes, extensions and restrictions.
-- **Cache Management**: Build and clear caches for optimized access to frequently used elements and attributes.
+The schemas are loaded with [Apache Xerces-J](https://xerces.apache.org/xerces2-j/) (see below), which resolves
+imports, includes, redefines, references, type derivations, groups and substitution groups.
 
 ## Main Classes
 
-The XSD API module provides several core classes and structures for handling and interacting with XSD schemas. Below are
-the most important classes, each with a brief overview.
+### `XsdParser`
+
+Loads a schema with an `XmlDocumentLoader`, which resolves the schema locations (e.g. with an XML catalog), and creates
+an `Xsd`. Errors in the schema, such as unresolvable references or invalid derivations, are fatal and lead to an
+`XsdParseException`.
 
 ### `Xsd`
 
-Represents the root structure for an XSD schema. This class encapsulates the target namespace, associated XML documents,
-and named nodes. It provides methods for:
+The loaded schema. It is immutable and can be shared between threads. It provides:
 
-- **Retrieving Named Nodes**: Obtain elements, attributes, or other schema nodes by their name, type, or namespace.
-- **Namespace Collection**: Collect all namespaces across the schema or by a specific prefix.
-- **Path Resolution**: Resolve a given XML path to a list of corresponding nodes in the schema.
+- **Global element declarations**: `getGlobalElementDeclaration(XmlExpandedName)`, `getGlobalElementDeclarations()`.
+- **All element declarations** which can appear in a document, global and local: `getElementDeclarations()`.
+- **Resolution** of the elements of a document top-down: `resolveRootDeclaration`, `resolveChildDeclaration`,
+  `resolveAttributeDeclaration`, or a whole path with `resolveDeclarationPath(XmlPath)`. They throw
+  `XsdAnyException` if the element or attribute is only allowed by `xs:any` or `xs:anyAttribute`,
+  `XsdNoSuchNodeException` if it isn't allowed at all.
+- **Namespaces** the schema documents declare: `collectNamespaces()`, `collectNamespaces(prefix)`.
+- **The schema documents** as `XmlDocument`s: `getDocumentMap()`.
 
-### `XsdParser`
+### `XsdElementDeclaration`
 
-Responsible for parsing an XSD schema file, resolving its structure, and creating an `Xsd` object.
+An element declaration with its child elements (in the order of the content model, including the members of
+substitution groups), whether a child is repeatable, its attributes, whether it has mixed or simple content, and the
+simple type of its text content.
 
-### Example Usage
+### `XsdAttributeDeclaration`, `XsdSimpleTypeDefinition`
 
-Below is an example of how to use the XSD API module to parse an XSD file and interact with its contents.
+An attribute with its simple type and fixed value; a simple type with its variety (atomic, list, union), base, item and
+member types.
+
+## Example Usage
 
 ```java
-import org.mycore.xsonify.xml.XmlDocumentLoader;
+import org.mycore.xsonify.xml.XmlExpandedName;
+import org.mycore.xsonify.xml.XmlNamespace;
+import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdParser;
-import org.mycore.xsonify.xsd.node.XsdElement;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
+import org.mycore.xsonify.xsd.XsdUtil;
+
+import java.util.List;
+import java.util.Map;
 
 public class XsdExample {
-    public static void main(String[] args) {
-        try {
-            // get xsd directly
-            Xsd xsd = XsdUtil.getXsdFromResource("path/to/schema.xsd");
-            // or by catalog
-            Xsd xsd = XsdUtil.getXsdFromCatalog("mods-3-8.xsd");
+    public static void main(String[] args) throws Exception {
+        // load the xsd from a resource
+        Xsd xsd = XsdUtil.getXsdFromResource("path/to/schema.xsd");
+        // or by catalog
+        xsd = XsdUtil.getXsdFromCatalog("mods-3-8.xsd");
 
-            // Retrieve the target namespace of the schema
-            System.out.println("Target Namespace: " + xsd.getTargetNamespace());
+        System.out.println("Target Namespace: " + xsd.getTargetNamespace());
 
-            // Retrieve a specific element by its name
-            XsdElement element = xsd.getNamedNode(XsdElement.class, "elementName", "namespaceURI");
-            System.out.println("Element: " + element);
+        // a global element and its children
+        String mods = "http://www.loc.gov/mods/v3";
+        XsdElementDeclaration root = xsd.getGlobalElementDeclaration(new XmlExpandedName("mods", mods));
+        root.getChildElements().forEach(child -> System.out.println("Child: " + child.getName()));
 
-            // Collect all namespaces used in the schema
-            xsd.collectNamespaces().forEach((prefix, namespaces) ->
-                System.out.println("Prefix: " + prefix + ", Namespaces: " + namespaces)
-            );
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        // the declarations of a path
+        XmlNamespace ns = new XmlNamespace("mods", mods);
+        List<XsdElementDeclaration> path = xsd.resolveDeclarationPath(
+            XmlPath.of("/mods:mods/mods:titleInfo/mods:title", Map.of("mods", ns)));
+        System.out.println("Type of title: " + path.getLast().getSimpleContentType());
     }
 }
 ```
 
-## Caching and Performance
+## Apache Xerces-J
 
-The XSD API provides mechanisms to build and clear caches for elements and attributes, improving performance when
-repeatedly accessing schema details. These caches are automatically managed by the XsdParser, but can also be manually
-cleared if the schema structure changes dynamically.
+xsonify-xsd uses the XML Schema component model (XSModel) of Xerces-J 2.12.2. The JDK contains an internal copy of
+Xerces, but doesn't export its XSModel.
+
+The jar of xsonify-xsd embeds Xerces-J, relocated to the package `org.mycore.xsonify.xsd.internal.xerces`, which the
+module doesn't export. So it doesn't depend on `xerces:xercesImpl`, and an application gets no second JAXP
+implementation on its classpath: the JDK's XML parsers stay in use, with their security settings
+(`XMLConstants.ACCESS_EXTERNAL_*`) and limits. The embedded copy has no `META-INF/services` registrations and no
+`org.w3c.dom.html` (which would clash with the module `jdk.xml.dom`); its code is unchanged. The license, notice and
+readme of Xerces-J are in `META-INF/xerces` of the jar.
+
+## Limitations
+
+- **`xs:redefine`** of components which the redefined document only includes is ignored by Xerces: the redefinition
+  applies only to components declared in the redefined document itself. Schemas which redefine each other (A redefines
+  B, B redefines A) are rejected.
+- **One schema document per namespace**: if a namespace is imported from several schema locations, Xerces reads only
+  the first one, like the JDK's schema validation does. References to components of the other documents are schema
+  errors. Map all locations of a namespace to one schema document in the catalog, as MyCoRe does for xlink and xml.
+  (The parser of xsonify 1.x merged such documents.)
+- **Element Declarations Consistent** is not checked (`schema-full-checking` is off, which also skips the expensive
+  checks of the Unique Particle Attribution). Two same-named child elements with different types are reported by
+  `resolveChildDeclaration` with an `XsdAmbiguousNodeException`.

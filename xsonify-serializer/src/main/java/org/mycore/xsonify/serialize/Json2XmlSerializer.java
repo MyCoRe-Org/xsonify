@@ -29,9 +29,8 @@ import org.mycore.xsonify.xml.XmlNamespaceDeclarationRootStrategy;
 import org.mycore.xsonify.xml.XmlNamespaceDeclarationStrategy;
 import org.mycore.xsonify.xml.XmlQualifiedName;
 import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdException;
-import org.mycore.xsonify.xsd.node.XsdAttribute;
-import org.mycore.xsonify.xsd.node.XsdElement;
+import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -162,11 +161,11 @@ public class Json2XmlSerializer extends SerializerBase {
         ObjectNode jsonValue = getRootValue(json);
         XmlName xmlName = getRootName();
         SerializationNode jsonNode;
-        XsdElement xsdElement;
+        XsdElementDeclaration xsdElement;
         SerializationContext context;
         if (xmlName != null) {
             jsonNode = toJsonNode(xmlName.qualifiedName().toString(), jsonValue);
-            xsdElement = xsd().getNamedNode(XsdElement.class, xmlName);
+            xsdElement = xsd().getGlobalElementDeclaration(xmlName.expandedName());
             if (xsdElement == null) {
                 throw new SerializationException("Unable to find root node '" + xmlName + "' in xsd definition");
             }
@@ -175,7 +174,7 @@ public class Json2XmlSerializer extends SerializerBase {
             String jsonKey = getRootName(json);
             jsonNode = toJsonNode(jsonKey, jsonValue);
             String localName = XmlQualifiedName.of(jsonKey).localName();
-            List<XsdElement> candidates = xsd().getNamedNodes(XsdElement.class, localName);
+            List<XsdElementDeclaration> candidates = xsd().getGlobalElementDeclarations(localName);
             if (candidates.isEmpty()) {
                 throw new SerializationException("Unable to find root node '" + localName + "' in xsd definition");
             }
@@ -239,7 +238,7 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private void serializeNode(String jsonKey, SerializationNode serializationNode, SerializationContext parentContext)
         throws SerializationException {
-        XsdElement xsdNode = getXsdElement(jsonKey, serializationNode, parentContext);
+        XsdElementDeclaration xsdNode = getXsdElement(jsonKey, serializationNode, parentContext);
         SerializationContext context = new SerializationContext(parentContext, xsdNode, serializationNode);
         XmlName name = getName(context);
         context.setElement(new XmlElement(name, parentContext.getDocument()));
@@ -359,17 +358,15 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private void handleAttributes(SerializationContext context) throws SerializationException {
         // fixed attributes
-        XsdElement xsdElement = context.xsdElement();
+        XsdElementDeclaration xsdElement = context.xsdElement();
         if (FixedAttributeHandling.OMIT_IN_JSON.equals(settings().fixedAttributeHandling()) && xsdElement != null) {
-            for (XsdAttribute attribute : xsdElement.collectAttributes()) {
-                // the fixed value may be declared on the reference, so read it before resolving the reference
-                String fixedValue = attribute.getEffectiveFixedValue();
+            for (XsdAttributeDeclaration attribute : xsdElement.getAttributes()) {
+                String fixedValue = attribute.getFixedValue();
                 if (fixedValue == null) {
                     continue;
                 }
-                XsdAttribute fixedAttribute = attribute.getReferenceOrSelf();
-                XmlNamespace namespace = getNamespaceForUri(fixedAttribute.getUri(), context);
-                XmlQualifiedName name = new XmlQualifiedName(namespace.prefix(), fixedAttribute.getLocalName());
+                XmlNamespace namespace = getNamespaceForUri(attribute.getUri(), context);
+                XmlQualifiedName name = new XmlQualifiedName(namespace.prefix(), attribute.getLocalName());
                 handleAttribute(context, name.toString(), fixedValue);
             }
         }
@@ -389,7 +386,7 @@ public class Json2XmlSerializer extends SerializerBase {
             String[] split = attributeName.split(":");
             String prefix = split[0];
             String localName = split[1];
-            XmlNamespace namespace = getNamespace(element, prefix);
+            XmlNamespace namespace = getNamespace(context, prefix, localName);
             if (namespace == null) {
                 throw new SerializationException(
                     "Undeclared attribute '" + prefix + "' namespace prefix found. Please add" +
@@ -403,7 +400,7 @@ public class Json2XmlSerializer extends SerializerBase {
             element.setAttribute(attributeName, attributeValue, XmlNamespace.EMPTY);
             return;
         }
-        XsdAttribute attributeNode = getAttributeNode(context, attributeName);
+        XsdAttributeDeclaration attributeNode = getAttributeNode(context, attributeName);
         String attributeNamespaceUri = attributeNode.getUri();
         String elementNamespaceUri = context.element().getNamespace().uri();
         XmlNamespace attributeNamespace = elementNamespaceUri.equals(attributeNamespaceUri) ? XmlNamespace.EMPTY
@@ -411,36 +408,29 @@ public class Json2XmlSerializer extends SerializerBase {
         element.setAttribute(attributeName, attributeValue, attributeNamespace);
     }
 
-    private XsdAttribute getAttributeNode(SerializationContext context, String attributeName)
+    /**
+     * Returns the declaration of an attribute without prefix. If the element has several attributes with this local
+     * name, the unqualified one (or one in the namespace of the element) is chosen.
+     */
+    private XsdAttributeDeclaration getAttributeNode(SerializationContext context, String attributeName)
         throws SerializationException {
         XmlElement element = context.element();
-        XmlQualifiedName qualifiedName = XmlQualifiedName.of(attributeName);
-        // prefix available, get the xsdAttribute by looking up expanded name
-        if (qualifiedName.hasPrefix()) {
-            XmlNamespace attributeNamespace = getNamespace(element, qualifiedName.prefix());
-            XmlExpandedName attributeExpandedName = new XmlExpandedName(attributeName, attributeNamespace.uri());
-            XsdAttribute xsdAttribute = context.xsdElement().getXsdAttribute(attributeExpandedName);
-            if (xsdAttribute == null) {
-                throw new SerializationException(
-                    "Invalid '" + attributeName + "' attribute found in " + element.getName());
-            }
-            return xsdAttribute;
-        }
-        // no prefix available, we have to guess
-        String elementNamespaceUri = context.element().getNamespace().uri();
+        String elementNamespaceUri = element.getNamespace().uri();
         // get xsd attribute nodes -> in best case there should be only one
-        List<XsdAttribute> attributeNodes = XsdAttribute.resolveReferences(
-            context.xsdElement().collectAttributes(qualifiedName.localName()));
+        List<XsdAttributeDeclaration> attributeNodes = context.xsdElement().getAttributes().stream()
+            .filter(attributeNode -> attributeNode.getLocalName().equals(attributeName))
+            .toList();
         if (attributeNodes.size() > 1) {
             attributeNodes = attributeNodes.stream()
-                .filter(attributeNode -> elementNamespaceUri.equals(attributeNode.getUri()))
+                .filter(attributeNode -> attributeNode.getUri().isEmpty()
+                    || elementNamespaceUri.equals(attributeNode.getUri()))
                 .toList();
         }
         if (attributeNodes.size() > 1) {
             throw new SerializationException(
                 "Multiple XSD attribute definitions found for '" + attributeName + "' in '" +
                     element.getName() + "'. Unable to determine which one to choose: " + attributeNodes.stream()
-                        .map(XsdAttribute::getName)
+                        .map(XsdAttributeDeclaration::getName)
                         .map(XmlExpandedName::toString)
                         .collect(Collectors.joining(",")));
         }
@@ -584,7 +574,7 @@ public class Json2XmlSerializer extends SerializerBase {
         return settings().omitRootElement() ? json : (ObjectNode) json.iterator().next();
     }
 
-    private XsdElement getXsdElement(String jsonKey, SerializationNode serializationNode,
+    private XsdElementDeclaration getXsdElement(String jsonKey, SerializationNode serializationNode,
         SerializationContext parentContext)
         throws SerializationException {
         String localName = XmlQualifiedName.of(jsonKey).localName();
@@ -593,10 +583,8 @@ public class Json2XmlSerializer extends SerializerBase {
             return null;
         }
         // collect
-        List<XsdElement> candidates = parentContext.xsdElement().collectElements().stream()
-            .map(XsdElement::getReferenceOrSelf)
+        List<XsdElementDeclaration> candidates = parentContext.xsdElement().getChildElements().stream()
             .filter(xsdChildNode -> xsdChildNode.getLocalName().equals(localName))
-            .distinct()
             .toList();
         if (candidates.isEmpty()) {
             // in case the parent element has a xs:any element
@@ -607,18 +595,21 @@ public class Json2XmlSerializer extends SerializerBase {
             throw new SerializationException("'" + localName + "' is not a valid child of '" +
                 parentContext.xsdElement().getLocalName() + "'.");
         }
-        XsdElement xsdElement = getXsdElement(serializationNode, parentContext, candidates);
+        XsdElementDeclaration xsdElement = getXsdElement(serializationNode, parentContext, candidates);
         if (xsdElement == null) {
             throw new SerializationException("Multiple element definitions of '" + localName + "' found in " +
-                parentContext.xsdElement().getLocalName() + ". Getting the XsdNode is therefore ambiguous.");
+                parentContext.xsdElement().getLocalName() + ". Getting the element declaration is therefore ambiguous.");
         }
         return xsdElement;
     }
 
-    private XsdElement getXsdElement(SerializationNode serializationNode, SerializationContext parentContext,
-        List<XsdElement> candidates) {
-        if (candidates.size() == 1) {
-            return candidates.get(0);
+    private XsdElementDeclaration getXsdElement(SerializationNode serializationNode,
+        SerializationContext parentContext, List<XsdElementDeclaration> candidates) {
+        // the same element declared more than once in the content model, like resolveChildDeclaration of the xsd
+        XsdElementDeclaration first = candidates.get(0);
+        if (candidates.stream().allMatch(
+            candidate -> candidate.getName().equals(first.getName()) && first.hasSameType(candidate))) {
+            return first;
         }
         String prefix = serializationNode.getName().prefix();
         XmlNamespace namespace = getNamespaceForPrefix(prefix, serializationNode, parentContext);
@@ -628,7 +619,7 @@ public class Json2XmlSerializer extends SerializerBase {
         if (namespace != null) {
             XmlNamespace finalNamespace = namespace;
             return candidates.stream()
-                .filter(xsdNode -> xsdNode.getReferenceOrSelf().getUri().equals(finalNamespace.uri()))
+                .filter(xsdNode -> xsdNode.getUri().equals(finalNamespace.uri()))
                 .findFirst()
                 .orElse(null);
         }
@@ -738,8 +729,17 @@ public class Json2XmlSerializer extends SerializerBase {
         return new XmlNamespace(prefix, uri);
     }
 
-    private XmlNamespace getNamespace(XmlElement element, String prefix) throws SerializationException {
+    /**
+     * Returns the namespace of a prefixed attribute.
+     *
+     * @param context   the context of the element of the attribute
+     * @param prefix    the prefix of the attribute
+     * @param localName the local name of the attribute
+     * @return the namespace, or null if the prefix can't be resolved
+     */
+    private XmlNamespace getNamespace(SerializationContext context, String prefix, String localName) {
         // check namespace of element
+        XmlElement element = context.element();
         XmlNamespace namespace = element.getNamespace(prefix);
         if (namespace != null) {
             return namespace;
@@ -749,24 +749,38 @@ public class Json2XmlSerializer extends SerializerBase {
         if (namespace != null) {
             return namespace;
         }
-        // check xsd
-        try {
-            XsdElement node = xsd().resolveXmlElement(element);
-            return node.getElement().getNamespacesInScope().get(prefix);
-        } catch (XsdException xsdException) {
-            throw new SerializationException("Unable to determine xsd node path for " + element, xsdException);
+        // check xsd: the schema documents bind the prefix to the namespace of an attribute declaration with this
+        // local name (they may bind it to other namespaces as well)
+        Set<XmlNamespace> schemaNamespaces = xsd().collectNamespaces(prefix);
+        if (schemaNamespaces == null) {
+            return null;
         }
+        if (context.xsdElement() == null) {
+            // content of xs:any: the prefix as the schema documents declare it, if it is unique
+            return getNamespaceFromXsd(prefix);
+        }
+        List<String> uris = context.xsdElement().getAttributes().stream()
+            .filter(attribute -> attribute.getLocalName().equals(localName) && !attribute.getUri().isEmpty())
+            .map(XsdAttributeDeclaration::getUri)
+            .filter(uri -> schemaNamespaces.stream().anyMatch(schemaNamespace -> schemaNamespace.uri().equals(uri)))
+            .distinct()
+            .toList();
+        if (uris.size() == 1) {
+            return new XmlNamespace(prefix, uris.get(0));
+        }
+        // not declared (e.g. xs:anyAttribute): the prefix as the schema documents declare it, if it is unique
+        return getNamespaceFromXsd(prefix);
     }
 
     private static final class SerializationContext {
 
         private final SerializationContext parentContext;
-        private final XsdElement xsdElement;
+        private final XsdElementDeclaration xsdElement;
         private final SerializationNode serializationNode;
         private final List<SerializationContext> children;
         private XmlElement element;
 
-        private SerializationContext(SerializationContext parentContext, XsdElement xsdElement,
+        private SerializationContext(SerializationContext parentContext, XsdElementDeclaration xsdElement,
             SerializationNode serializationNode) {
             this.parentContext = parentContext;
             this.xsdElement = xsdElement;
@@ -799,7 +813,7 @@ public class Json2XmlSerializer extends SerializerBase {
             return element;
         }
 
-        public XsdElement xsdElement() {
+        public XsdElementDeclaration xsdElement() {
             return xsdElement;
         }
 

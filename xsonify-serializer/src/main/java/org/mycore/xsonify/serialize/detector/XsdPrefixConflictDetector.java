@@ -2,7 +2,7 @@ package org.mycore.xsonify.serialize.detector;
 
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,26 +14,25 @@ import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAmbiguousNodeException;
 import org.mycore.xsonify.xsd.XsdAnyException;
+import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdNoSuchNodeException;
-import org.mycore.xsonify.xsd.node.XsdAttribute;
-import org.mycore.xsonify.xsd.node.XsdElement;
-import org.mycore.xsonify.xsd.node.XsdNode;
 
 /**
  * Detects potential naming conflicts in XML schemas based on the prefix of XML elements and attributes.
  * <p>
- * The detector identifies nodes within the XML schema that have children or attributes with the same name
- * (ignoring the namespace prefix). Such conflicts can lead to issues during serialization or deserialization
- * when namespace prefixes are omitted or changed.
+ * The detector identifies element declarations which have child elements or attributes with the same local name
+ * in different namespaces. Such conflicts can lead to issues during serialization or deserialization when namespace
+ * prefixes are omitted or changed.
  * </p>
  */
 public class XsdPrefixConflictDetector implements XsdDetector<Boolean> {
 
     private final Xsd xsd;
 
-    private final Map<XsdNode, Map<String, Set<XmlExpandedName>>> elementNameConflicts;
+    private final Map<XsdElementDeclaration, Map<String, Set<XmlExpandedName>>> elementNameConflicts;
 
-    private final Map<XsdNode, Map<String, Set<XmlExpandedName>>> attributeNameConflicts;
+    private final Map<XsdElementDeclaration, Map<String, Set<XmlExpandedName>>> attributeNameConflicts;
 
     /**
      * Constructs a new {@code XsdPrefixConflictDetector} instance for the given XSD.
@@ -44,41 +43,30 @@ public class XsdPrefixConflictDetector implements XsdDetector<Boolean> {
         this.xsd = xsd;
         this.elementNameConflicts = new HashMap<>();
         this.attributeNameConflicts = new HashMap<>();
-
-        Collection<XsdElement> elementCollection = xsd.collect(XsdElement.class);
-
-        for (XsdElement xsdElement : elementCollection) {
-            // elements
-            List<XsdElement> elementNodes = XsdElement.resolveReferences(xsdElement.collectElements());
-            Map<String, Set<XmlExpandedName>> duplicateElements = getDuplicates(elementNodes);
+        for (XsdElementDeclaration declaration : xsd.getElementDeclarations()) {
+            Map<String, Set<XmlExpandedName>> duplicateElements = getDuplicates(declaration.getChildElements()
+                .stream().map(XsdElementDeclaration::getName).toList());
             if (!duplicateElements.isEmpty()) {
-                this.elementNameConflicts.put(xsdElement, duplicateElements);
+                this.elementNameConflicts.put(declaration, duplicateElements);
             }
-            // attributes
-            List<XsdAttribute> attributeNodes = XsdAttribute.resolveReferences(xsdElement.collectAttributes());
-            Map<String, Set<XmlExpandedName>> duplicateAttributes = getDuplicates(attributeNodes);
+            Map<String, Set<XmlExpandedName>> duplicateAttributes = getDuplicates(declaration.getAttributes()
+                .stream().map(XsdAttributeDeclaration::getName).toList());
             if (!duplicateAttributes.isEmpty()) {
-                this.attributeNameConflicts.put(xsdElement, duplicateAttributes);
+                this.attributeNameConflicts.put(declaration, duplicateAttributes);
             }
         }
     }
 
     /**
-     * Retrieves duplicate names (if any) from the given list of XML nodes.
+     * Returns the local names which occur with more than one namespace.
      *
-     * @param nodes The list of XML nodes to check.
-     * @return A map containing duplicated names as keys and their corresponding XML expanded names as values.
+     * @param names the names to check
+     * @return the conflicting local names and their expanded names
      */
-    private Map<String, Set<XmlExpandedName>> getDuplicates(List<? extends XsdNode> nodes) {
-        Map<String, Set<XmlExpandedName>> nameMap = new HashMap<>();
-        nodes.stream()
-            .map(XsdNode::getName)
-            .forEach(name -> {
-                nameMap.putIfAbsent(name.local(), new HashSet<>());
-                Set<XmlExpandedName> uris = nameMap.get(name.local());
-                uris.add(name);
-            });
-        return nameMap.entrySet().stream()
+    private static Map<String, Set<XmlExpandedName>> getDuplicates(Collection<XmlExpandedName> names) {
+        return names.stream()
+            .collect(Collectors.groupingBy(XmlExpandedName::local, Collectors.toCollection(LinkedHashSet::new)))
+            .entrySet().stream()
             .filter(entry -> entry.getValue().size() > 1)
             .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
@@ -86,98 +74,71 @@ public class XsdPrefixConflictDetector implements XsdDetector<Boolean> {
     /**
      * Retrieves the detected element naming conflicts.
      *
-     * @return A map where the key is an XML node, and the value is another map
-     * containing the conflicting names as keys and their corresponding XML expanded names as values.
+     * @return A map where the key is an element declaration, and the value is another map
+     * containing the conflicting names of its child elements as keys and their expanded names as values.
      */
-    public Map<XsdNode, Map<String, Set<XmlExpandedName>>> getElementNameConflicts() {
+    public Map<XsdElementDeclaration, Map<String, Set<XmlExpandedName>>> getElementNameConflicts() {
         return elementNameConflicts;
     }
 
     /**
      * Retrieves the detected attribute naming conflicts.
      *
-     * @return A map where the key is an XML node, and the value is another map
-     * containing the conflicting names as keys and their corresponding XML expanded names as values.
+     * @return A map where the key is an element declaration, and the value is another map
+     * containing the conflicting names of its attributes as keys and their expanded names as values.
      */
-    public Map<XsdNode, Map<String, Set<XmlExpandedName>>> getAttributeNameConflicts() {
+    public Map<XsdElementDeclaration, Map<String, Set<XmlExpandedName>>> getAttributeNameConflicts() {
         return attributeNameConflicts;
     }
 
     @Override
     public Boolean detect(XmlPath path) throws XsdDetectorException {
         XmlPath.Node lastNode = path.last();
-        if (XmlPath.Type.ELEMENT.equals(lastNode.type())) {
-            return checkElement(path);
-        }
-        return checkAttribute(path);
-    }
-
-    private boolean checkElement(XmlPath path) throws XsdDetectorException {
         try {
-            return check(path, this.elementNameConflicts);
-        } catch (XsdNoSuchNodeException | XsdAmbiguousNodeException xsdException) {
-            throw new XsdDetectorException("Unable to serialize path: " + path, xsdException);
+            List<XsdElementDeclaration> declarations = xsd.resolveDeclarationPath(path);
+            XsdElementDeclaration element = declarations.getLast();
+            if (lastNode.isAttribute()) {
+                return hasAttributeConflict(element, xsd.resolveAttributeDeclaration(element, lastNode.name()));
+            }
+            return declarations.size() > 1 && hasElementConflict(declarations.get(declarations.size() - 2), element);
         } catch (XsdAnyException anyException) {
             return true;
-        }
-    }
-
-    private boolean checkAttribute(XmlPath path) throws XsdDetectorException {
-        try {
-            return check(path, this.attributeNameConflicts);
         } catch (XsdNoSuchNodeException | XsdAmbiguousNodeException xsdException) {
-            XmlPath.Node attributeNode = path.last();
-            if (XmlBuiltInAttributes.is(attributeNode.name().expandedName())) {
+            if (lastNode.isAttribute() && XmlBuiltInAttributes.is(lastNode.name().expandedName())) {
                 return true;
             }
             throw new XsdDetectorException("Unable to serialize path: " + path, xsdException);
-        } catch (XsdAnyException anyException) {
-            return true;
         }
-    }
-
-    private boolean check(XmlPath path, Map<XsdNode, Map<String, Set<XmlExpandedName>>> nameConflicts)
-        throws XsdAnyException, XsdNoSuchNodeException, XsdAmbiguousNodeException {
-        List<? extends XsdNode> nodes = xsd.resolvePath(path);
-        XsdNode nodeToCheck = nodes.getLast();
-        if (nodes.size() == 1) {
-            return false;
-        }
-        XsdNode parent = nodes.get(nodes.size() - 2);
-        return hasConflict(nameConflicts, parent, nodeToCheck);
     }
 
     /**
      * Checks if a child element declaration shares its local name with another element of its parent, both already
-     * resolved, for example by {@link Xsd#resolveChildElement}.
+     * resolved, for example by {@link Xsd#resolveChildDeclaration}.
      *
      * @param parent  the declaration of the parent element
      * @param element the declaration of the child element
      * @return true if the prefix of the child element is required to tell it apart
      */
-    public boolean hasElementConflict(XsdElement parent, XsdElement element) {
-        return hasConflict(this.elementNameConflicts, parent, element);
+    public boolean hasElementConflict(XsdElementDeclaration parent, XsdElementDeclaration element) {
+        return hasConflict(this.elementNameConflicts, parent, element.getName());
     }
 
     /**
      * Checks if an attribute declaration shares its local name with another attribute of its element, both already
-     * resolved, for example by {@link Xsd#resolveAttribute}.
+     * resolved, for example by {@link Xsd#resolveAttributeDeclaration}.
      *
      * @param element   the declaration of the element
      * @param attribute the declaration of the attribute
      * @return true if the prefix of the attribute is required to tell it apart
      */
-    public boolean hasAttributeConflict(XsdElement element, XsdAttribute attribute) {
-        return hasConflict(this.attributeNameConflicts, element, attribute);
+    public boolean hasAttributeConflict(XsdElementDeclaration element, XsdAttributeDeclaration attribute) {
+        return hasConflict(this.attributeNameConflicts, element, attribute.getName());
     }
 
-    private static boolean hasConflict(Map<XsdNode, Map<String, Set<XmlExpandedName>>> nameConflicts,
-        XsdNode parent, XsdNode node) {
+    private static boolean hasConflict(Map<XsdElementDeclaration, Map<String, Set<XmlExpandedName>>> nameConflicts,
+        XsdElementDeclaration parent, XmlExpandedName name) {
         Map<String, Set<XmlExpandedName>> conflicts = nameConflicts.get(parent);
-        if (conflicts == null) {
-            return false;
-        }
-        return conflicts.containsKey(node.getName().local());
+        return conflicts != null && conflicts.containsKey(name.local());
     }
 
 }

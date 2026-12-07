@@ -11,11 +11,8 @@ import javax.xml.catalog.CatalogResolver;
 import javax.xml.parsers.ParserConfigurationException;
 import java.io.IOException;
 import java.net.URL;
-import java.util.Collection;
 
 public abstract class XsdBaseTest {
-
-    public static Collection<String> NODE_TYPES = XsdParser.NODE_TYPE_CLASS_MAP.keySet();
 
     public XmlDocument getXml(String resourceName)
         throws ParserConfigurationException, SAXException, IOException, XmlParseException {

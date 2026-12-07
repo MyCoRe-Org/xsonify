@@ -20,8 +20,6 @@ public class XsdRepeatableElementDetectorTest extends XsdDetectorTest {
         //Xsd testXsd = getXsd("test.xsd");
         XsdRepeatableElementDetector repeatableFeature = new XsdRepeatableElementDetector(testXsd);
 
-        System.out.println(repeatableFeature.toTreeString());
-
         Map<String, XmlNamespace> ns = getNamespaces(testXsd);
 
         // basic tests

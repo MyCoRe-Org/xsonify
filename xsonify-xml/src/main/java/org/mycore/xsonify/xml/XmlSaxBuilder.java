@@ -29,6 +29,9 @@ public class XmlSaxBuilder extends DefaultHandler {
 
     protected final Map<String, XmlNamespace> inheritedNamespaces;
 
+    // SAX may report a text in several chunks: collected until the next element starts or ends
+    private final StringBuilder pendingText = new StringBuilder();
+
     /**
      * Constructs a new {@code XmlSaxBuilder}.
      */
@@ -72,6 +75,7 @@ public class XmlSaxBuilder extends DefaultHandler {
      */
     @Override
     public void startElement(String uri, String localName, String qName, Attributes attributes) throws SAXException {
+        flushText();
         String prefix = qName.contains(":") ? qName.split(":")[0] : "";
         XmlNamespace elementNamespace = getElementNamespace(prefix);
 
@@ -140,6 +144,7 @@ public class XmlSaxBuilder extends DefaultHandler {
      */
     @Override
     public void endElement(String uri, String localName, String qName) throws SAXException {
+        flushText();
         elementStack.pop();
     }
 
@@ -156,8 +161,23 @@ public class XmlSaxBuilder extends DefaultHandler {
 
     @Override
     public void characters(char[] ch, int start, int length) {
-        String text = new String(ch, start, length);
-        if (!(!text.trim().isEmpty() || text.equals(" ")) || elementStack.isEmpty()) {
+        if (!elementStack.isEmpty()) {
+            pendingText.append(ch, start, length);
+        }
+    }
+
+    /**
+     * Adds the text collected since the last element start or end to the current element. Text which consists only of
+     * whitespace or control characters ({@link String#trim()}) is dropped, except a single space. The decision is made for the whole text, not for every chunk SAX reports, so the
+     * result doesn't depend on how the SAX parser splits the text.
+     */
+    private void flushText() {
+        if (pendingText.isEmpty()) {
+            return;
+        }
+        String text = pendingText.toString();
+        pendingText.setLength(0);
+        if (text.trim().isEmpty() && !text.equals(" ")) {
             return;
         }
         XmlElement parentElement = elementStack.peek();

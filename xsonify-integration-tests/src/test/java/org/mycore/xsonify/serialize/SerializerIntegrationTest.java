@@ -223,11 +223,11 @@ public class SerializerIntegrationTest {
             if (!equalityResult.isEqual()) {
                 System.out.println(settings);
                 System.out.println(equalityResult.getDifference());
-                print(xsd, xmlDocument, serializedJson, serializedDocument);
+                print(xmlDocument, serializedJson, serializedDocument);
                 Assertions.fail("round trip differs for " + settings);
             }
         } catch (Exception exception) {
-            print(xsd, xmlDocument, serializedJson, serializedDocument);
+            print(xmlDocument, serializedJson, serializedDocument);
             Assertions.fail("exception while testing " + settings, exception);
         }
     }
@@ -261,10 +261,7 @@ public class SerializerIntegrationTest {
         return jsonSerializer.serialize(json);
     }
 
-    private static void print(Xsd xsd, XmlDocument xmlDocument, ObjectNode serializedJson,
-        XmlDocument serializedDocument) {
-        System.out.println("\n===== XSD Tree =====");
-        System.out.println(xsd.toTreeString());
+    private static void print(XmlDocument xmlDocument, ObjectNode serializedJson, XmlDocument serializedDocument) {
         System.out.println("\n===== Original XML =====");
         System.out.println(xmlDocument.toXml(true));
         System.out.println("\n===== Serialized JSON =====");
