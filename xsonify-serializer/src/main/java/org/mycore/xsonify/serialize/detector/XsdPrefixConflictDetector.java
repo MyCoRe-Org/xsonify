@@ -50,13 +50,16 @@ public class XsdPrefixConflictDetector implements XsdDetector<Boolean> {
         for (XsdElement xsdElement : elementCollection) {
             // elements
             List<XsdElement> elementNodes = XsdElement.resolveReferences(xsdElement.collectElements());
-            Map<String, Set<XmlExpandedName>> duplicateElements = getDuplicates(elementNodes);
+            Map<String, Set<XmlExpandedName>> duplicateElements = getDuplicates(elementNodes.stream()
+                .map(XsdNode::getName).toList());
             if (!duplicateElements.isEmpty()) {
                 this.elementNameConflicts.put(xsdElement, duplicateElements);
             }
             // attributes
-            List<XsdAttribute> attributeNodes = XsdAttribute.resolveReferences(xsdElement.collectAttributes());
-            Map<String, Set<XmlExpandedName>> duplicateAttributes = getDuplicates(attributeNodes);
+            // as they appear in a document: unqualified local attributes have no namespace
+            List<XmlExpandedName> attributeNames = XsdAttribute.resolveReferences(xsdElement.collectAttributes())
+                .stream().map(XsdAttribute::getDocumentName).toList();
+            Map<String, Set<XmlExpandedName>> duplicateAttributes = getDuplicates(attributeNames);
             if (!duplicateAttributes.isEmpty()) {
                 this.attributeNameConflicts.put(xsdElement, duplicateAttributes);
             }
@@ -64,20 +67,14 @@ public class XsdPrefixConflictDetector implements XsdDetector<Boolean> {
     }
 
     /**
-     * Retrieves duplicate names (if any) from the given list of XML nodes.
+     * Retrieves the local names (if any) which occur with more than one namespace.
      *
-     * @param nodes The list of XML nodes to check.
+     * @param names The names to check.
      * @return A map containing duplicated names as keys and their corresponding XML expanded names as values.
      */
-    private Map<String, Set<XmlExpandedName>> getDuplicates(List<? extends XsdNode> nodes) {
+    private Map<String, Set<XmlExpandedName>> getDuplicates(List<XmlExpandedName> names) {
         Map<String, Set<XmlExpandedName>> nameMap = new HashMap<>();
-        nodes.stream()
-            .map(XsdNode::getName)
-            .forEach(name -> {
-                nameMap.putIfAbsent(name.local(), new HashSet<>());
-                Set<XmlExpandedName> uris = nameMap.get(name.local());
-                uris.add(name);
-            });
+        names.forEach(name -> nameMap.computeIfAbsent(name.local(), local -> new HashSet<>()).add(name));
         return nameMap.entrySet().stream()
             .filter(entry -> entry.getValue().size() > 1)
             .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));

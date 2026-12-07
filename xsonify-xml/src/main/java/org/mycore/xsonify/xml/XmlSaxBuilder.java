@@ -13,8 +13,9 @@ import org.xml.sax.helpers.DefaultHandler;
  * <p>Features currently not supported by this XmlSaxBuilder include:</p>
  * <ul>
  *   <li>Processing instructions: This implementation does not currently handle XML processing instructions.</li>
- *   <li>DTDs (Document Type Definitions): This parser does not validate or process DTDs within the XML document.</li>
- *   <li>XML entities: This implementation does not support resolving or handling XML entities.</li>
+ *   <li>DTDs (Document Type Definitions): The DOCTYPE is not kept in the document, and the document is not validated
+ *   against the DTD. The SAX parser reads the DTD though, so the entities it declares are expanded.</li>
+ *   <li>XML entities: Entity references are expanded by the SAX parser; the document keeps only their text.</li>
  *   <li>CDATA sections: Currently, this parser does not distinguish CDATA sections and treats them as regular text nodes.</li>
  *   <li>XML comments: This implementation does not capture or preserve comments from the XML document.</li>
  * </ul>

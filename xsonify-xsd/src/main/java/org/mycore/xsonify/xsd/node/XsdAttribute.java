@@ -2,6 +2,8 @@ package org.mycore.xsonify.xsd.node;
 
 import java.util.List;
 
+import javax.xml.XMLConstants;
+
 import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xsd.Xsd;
@@ -132,6 +134,42 @@ public class XsdAttribute extends XsdNode implements XsdReferenceable<XsdAttribu
         }
         XsdAttribute reference = getReferenceOrSelf();
         return reference != this ? reference.getFixedValue() : null;
+    }
+
+    /**
+     * Checks if this attribute declaration is qualified, i.e. an attribute of a document is in its namespace: it is
+     * global, or local with {@code form} or {@code attributeFormDefault} "qualified". For an attribute reference
+     * ({@code ref}), the referenced declaration is checked.
+     * <p>
+     * {@link #getUri()} isn't enough: it is the target namespace of the schema document for local attributes as well,
+     * even if they are unqualified.
+     * </p>
+     *
+     * @return true if the attribute is qualified
+     */
+    public boolean isQualified() {
+        XmlElement declaration = getReferenceOrSelf().getElement();
+        XmlElement parent = declaration.getParent();
+        if (parent != null && "schema".equals(parent.getLocalName())
+            && XMLConstants.W3C_XML_SCHEMA_NS_URI.equals(parent.getNamespace().uri())) {
+            return true;
+        }
+        String form = declaration.getAttribute("form");
+        if (form != null && !form.isEmpty()) {
+            return "qualified".equals(form);
+        }
+        return "qualified".equals(declaration.getDocument().getRoot().getAttribute("attributeFormDefault"));
+    }
+
+    /**
+     * Returns the name of this attribute as it appears in a document: its {@link #getName() name} if it is
+     * {@link #isQualified() qualified}, otherwise its local name without namespace.
+     *
+     * @return the expanded name of the attribute in a document
+     */
+    public XmlExpandedName getDocumentName() {
+        XsdAttribute declaration = getReferenceOrSelf();
+        return declaration.isQualified() ? declaration.getName() : new XmlExpandedName(declaration.getLocalName(), "");
     }
 
     /**

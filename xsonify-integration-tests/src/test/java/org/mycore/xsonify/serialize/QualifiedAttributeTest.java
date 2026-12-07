@@ -14,11 +14,14 @@ import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 import org.mycore.xsonify.xml.XmlDocument;
 import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlEqualityChecker;
+import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlName;
 import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlSaxParser;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
+import org.mycore.xsonify.xsd.node.XsdAttribute;
+import org.mycore.xsonify.xsd.node.XsdElement;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -58,6 +61,19 @@ public class QualifiedAttributeTest {
             <root xmlns="https://test.com/qualified" xmlns:q="https://test.com/qualified">
               <element q:global="g" xml:lang="de" local="l" q:form="f"/>
             </root>""", new XmlNamespace("", URI));
+    }
+
+    /**
+     * A qualified and an unqualified attribute with the same local name: xml2json keeps the prefix of the qualified
+     * one, so both survive.
+     */
+    @Test
+    public void sameLocalName() throws Exception {
+        assertRoundTrip("""
+            <q:root xmlns:q="https://test.com/qualified">
+              <q:element/>
+              <q:fixedElement q:type="fixedValue" type="y"/>
+            </q:root>""", new XmlNamespace("q", URI));
     }
 
     /**
@@ -108,6 +124,21 @@ public class QualifiedAttributeTest {
         assertEquals("g", element.getAttribute("global", URI));
         assertEquals("https://test.com/other", element.getNamespace("q").uri());
         assertEquals(URI, element.getNamespace("ns0").uri());
+    }
+
+    /**
+     * An attribute reference is as qualified as the declaration it refers to.
+     */
+    @Test
+    public void attributeReference() {
+        XsdElement element = xsd.getNamedNode(XsdElement.class, "element", URI);
+        XsdAttribute reference = element.collectAttributes().stream()
+            .filter(attribute -> attribute.getReference() != null)
+            .filter(attribute -> attribute.getReference().getLocalName().equals("global"))
+            .findFirst()
+            .orElseThrow();
+        assertTrue(reference.isQualified());
+        assertEquals(new XmlExpandedName("global", URI), reference.getDocumentName());
     }
 
     private static XmlDocument toXml(String json, XmlNamespace rootNamespace) throws Exception {

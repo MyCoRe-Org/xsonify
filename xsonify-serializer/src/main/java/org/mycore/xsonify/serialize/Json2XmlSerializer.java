@@ -419,7 +419,7 @@ public class Json2XmlSerializer extends SerializerBase {
      */
     private XmlNamespace getAttributeNamespace(XsdAttribute attribute, SerializationContext context) {
         String uri = attribute.getUri();
-        if (uri == null || uri.isEmpty() || !isQualified(attribute)) {
+        if (uri == null || uri.isEmpty() || !attribute.isQualified()) {
             return XmlNamespace.EMPTY;
         }
         if (XmlNamespace.XML.uri().equals(uri)) {
@@ -453,24 +453,6 @@ public class Json2XmlSerializer extends SerializerBase {
         return new XmlNamespace("ns" + i, uri);
     }
 
-    /**
-     * Checks if an attribute declaration is qualified: global, or local with {@code form} or
-     * {@code attributeFormDefault} "qualified". The uri of a local attribute isn't enough, because it is the target
-     * namespace of its schema document even if the attribute is unqualified.
-     */
-    private static boolean isQualified(XsdAttribute attribute) {
-        XmlElement declaration = attribute.getElement();
-        XmlElement parent = declaration.getParent();
-        if (parent != null && "schema".equals(parent.getLocalName())) {
-            return true;
-        }
-        String form = declaration.getAttribute("form");
-        if (form != null && !form.isEmpty()) {
-            return "qualified".equals(form);
-        }
-        return "qualified".equals(declaration.getDocument().getRoot().getAttribute("attributeFormDefault"));
-    }
-
     private XsdAttribute getAttributeNode(SerializationContext context, String attributeName)
         throws SerializationException {
         XmlElement element = context.element();
@@ -494,7 +476,7 @@ public class Json2XmlSerializer extends SerializerBase {
         if (attributeNodes.size() > 1) {
             // a name without prefix is the unqualified attribute
             List<XsdAttribute> unqualified = attributeNodes.stream()
-                .filter(attributeNode -> !isQualified(attributeNode))
+                .filter(attributeNode -> !attributeNode.isQualified())
                 .toList();
             attributeNodes = !unqualified.isEmpty() ? unqualified : attributeNodes.stream()
                 .filter(attributeNode -> elementNamespaceUri.equals(attributeNode.getUri()))
