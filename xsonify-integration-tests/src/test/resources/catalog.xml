@@ -55,4 +55,6 @@
 
   <system systemId="qualifiedAttributeTest.xsd" uri="xsd/test/qualifiedAttributeTest.xsd"/>
 
+  <system systemId="doctypeTest.xsd" uri="xsd/test/doctypeTest.xsd"/>
+
 </catalog>

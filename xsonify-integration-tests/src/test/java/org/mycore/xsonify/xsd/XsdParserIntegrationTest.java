@@ -18,6 +18,7 @@ import org.mycore.xsonify.xsd.node.XsdSimpleContent;
 import org.mycore.xsonify.xsd.node.XsdSimpleType;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -203,6 +204,18 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
 
         assertEquals(3, counter.get(XsdAttribute.TYPE).get());
         assertEquals(1, counter.get(XsdAnyAttribute.TYPE).get());
+    }
+
+    /**
+     * A schema document with a DOCTYPE, loaded through the catalog and as a resource: its relative DTD is resolved
+     * against the schema document.
+     */
+    @Test
+    public void doctypeTest() throws Exception {
+        for (Xsd xsd : List.of(getXsd("doctypeTest.xsd"), XsdUtil.getXsdFromResource("xsd/test/doctypeTest.xsd"))) {
+            Map<String, AtomicInteger> counter = createCounter(xsd);
+            assertEquals(1, counter.get(XsdElement.TYPE).get());
+        }
     }
 
     private Map<String, AtomicInteger> createCounter(Xsd xsd) {

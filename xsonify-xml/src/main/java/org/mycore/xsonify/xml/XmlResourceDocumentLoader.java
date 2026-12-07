@@ -1,7 +1,6 @@
 package org.mycore.xsonify.xml;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URL;
 
 public class XmlResourceDocumentLoader implements XmlDocumentLoader {
@@ -18,9 +17,7 @@ public class XmlResourceDocumentLoader implements XmlDocumentLoader {
         if (url == null) {
             throw new NullPointerException("Unable to locate system resource " + systemResource);
         }
-        try (InputStream is = url.openStream()) {
-            return xmlParser.parse(is);
-        }
+        return xmlParser.parse(url);
     }
 
 }

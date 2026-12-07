@@ -7,6 +7,7 @@ import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
 import java.util.Objects;
 
 /**
@@ -43,6 +44,28 @@ public class XmlSaxParser implements XmlParser {
             saxParser.parse(inputStream, saxBuilder);
         } catch (SAXException e) {
             throw new XmlParseException("Error parsing XML", e);
+        }
+        return saxBuilder.getDocument();
+    }
+
+    /**
+     * Parses an XML document from a URL into an XmlDocument. Relative references of the document, e.g. to its DTD,
+     * are resolved against the URL.
+     *
+     * @param url the URL of the XML document
+     * @return the parsed XmlDocument
+     * @throws XmlParseException If an error occurs during the parsing of the XML document.
+     * @throws IOException       If an error occurs when reading from the URL.
+     */
+    @Override
+    public XmlDocument parse(URL url) throws XmlParseException, IOException {
+        XmlSaxBuilder saxBuilder = new XmlSaxBuilder();
+        try (InputStream stream = url.openStream()) {
+            saxParser.parse(stream, saxBuilder, url.toExternalForm());
+        } catch (IOException ioException) {
+            throw new IOException("Unable to parse " + url, ioException);
+        } catch (SAXException saxException) {
+            throw new XmlParseException("Unable to parse " + url, saxException);
         }
         return saxBuilder.getDocument();
     }
