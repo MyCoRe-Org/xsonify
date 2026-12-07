@@ -674,7 +674,8 @@ public class Json2XmlSerializer extends SerializerBase {
         XsdElement xsdElement = getXsdElement(serializationNode, parentContext, candidates);
         if (xsdElement == null) {
             throw new SerializationException("Multiple element definitions of '" + localName + "' found in " +
-                parentContext.xsdElement().getLocalName() + ". Getting the XsdNode is therefore ambiguous.");
+                parentContext.xsdElement().getLocalName() + ". Getting the element declaration is therefore " +
+                "ambiguous.");
         }
         return xsdElement;
     }
@@ -682,7 +683,18 @@ public class Json2XmlSerializer extends SerializerBase {
     private XsdElement getXsdElement(SerializationNode serializationNode, SerializationContext parentContext,
         List<XsdElement> candidates) {
         if (candidates.size() == 1) {
-            return candidates.get(0);
+            return candidates.getFirst();
+        }
+        // the same element declared more than once in the content model: the first one if they have the same type,
+        // like xml2json resolves it
+        XmlExpandedName name = candidates.getFirst().getName();
+        if (candidates.stream().allMatch(candidate -> name.equals(candidate.getName()))) {
+            try {
+                return xsd().resolveChildElement(parentContext.xsdElement(),
+                    new XmlName(name.local(), new XmlNamespace(XmlNamespace.EMPTY.prefix(), name.uri())));
+            } catch (XsdException differentTypes) {
+                return null;
+            }
         }
         String prefix = serializationNode.getName().prefix();
         XmlNamespace namespace = getNamespaceForPrefix(prefix, serializationNode, parentContext);

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://test.com/repeated"
+           targetNamespace="https://test.com/repeated" elementFormDefault="qualified">
+
+  <!-- the same local element twice in the content model, with the same type -->
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a" type="xs:integer"/>
+        <xs:element name="b" type="xs:string"/>
+        <xs:element name="a" type="xs:integer"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>
