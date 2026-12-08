@@ -25,7 +25,7 @@
   <scm>
     <connection>scm:git:https://github.com/MyCoRe-Org/xsonify.git</connection>
     <developerConnection>scm:git:https://github.com/MyCoRe-Org/xsonify.git</developerConnection>
-    <url>https://github.com/MyCoRe-Org/xsonify/tree/main</url>
+    <url>https://github.com/MyCoRe-Org/xsonify/tree/v1.2</url>
     <tag>HEAD</tag>
   </scm>
 
