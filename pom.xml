@@ -8,7 +8,7 @@
   </parent>
   <groupId>org.mycore.xsonify</groupId>
   <artifactId>xsonify-parent</artifactId>
-  <version>1.2</version>
+  <version>2.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>xsonify</name>
   <description>Converts between XML and JSON, driven by the XML schema</description>
@@ -25,8 +25,8 @@
   <scm>
     <connection>scm:git:https://github.com/MyCoRe-Org/xsonify.git</connection>
     <developerConnection>scm:git:https://github.com/MyCoRe-Org/xsonify.git</developerConnection>
-    <url>https://github.com/MyCoRe-Org/xsonify/tree/v1.2</url>
-    <tag>v1.2</tag>
+    <url>https://github.com/MyCoRe-Org/xsonify/tree/main</url>
+    <tag>HEAD</tag>
   </scm>
 
   <properties>
