@@ -126,7 +126,6 @@
     <dependency>
       <groupId>org.mycore.xsonify</groupId>
       <artifactId>xsonify-xml</artifactId>
-      <version>${project.version}</version>
     </dependency>
     <dependency>
       <!-- embedded and relocated by the maven-shade-plugin, see above -->
