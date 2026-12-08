@@ -18,9 +18,9 @@ public class XmlOutputTest {
     @Test
     public void escapesText() {
         XmlElement element = new XmlElement("a");
-        element.addText("1 < 2 & 3 > 0 ]]> \r");
+        element.addText("1 < 2 & 3 > 0 ]]> ]> \r");
 
-        assertEquals("<a>1 &lt; 2 &amp; 3 &gt; 0 ]]&gt; &#13;</a>", element.toXml());
+        assertEquals("<a>1 &lt; 2 &amp; 3 > 0 ]]&gt; ]> &#13;</a>", element.toXml());
     }
 
     @Test
@@ -28,7 +28,7 @@ public class XmlOutputTest {
         XmlElement element = new XmlElement("a");
         element.setAttribute("href", "https://example.org/?a=1&b=\"2\"<3>\t\n\r", XmlNamespace.EMPTY);
 
-        assertEquals("<a href=\"https://example.org/?a=1&amp;b=&quot;2&quot;&lt;3&gt;&#9;&#10;&#13;\"/>",
+        assertEquals("<a href=\"https://example.org/?a=1&amp;b=&quot;2&quot;&lt;3>&#9;&#10;&#13;\"/>",
             element.toXml());
     }
 
@@ -50,8 +50,8 @@ public class XmlOutputTest {
     @Test
     public void parseWriteParse() throws Exception {
         // whitespace-only text between elements is dropped by the parser, so there is none
-        String xml = "<root xmlns:x=\"urn:x\" a=\"x &amp; &quot;y&quot; &lt;z&gt;\">"
-            + "<title>  Science &amp; Technology:  &lt;tags&gt;\n    over two lines </title>"
+        String xml = "<root xmlns:x=\"urn:x\" a=\"x &amp; &quot;y&quot; &lt;z>\">"
+            + "<title>  Science &amp; Technology:  &lt;tags>\n    over two lines </title>"
             + "<x:mixed>Open <b>S</b> ource &amp; more</x:mixed>"
             + "<nonSort>Die </nonSort>"
             + "</root>";
@@ -90,6 +90,14 @@ public class XmlOutputTest {
         XmlElement b = (XmlElement) decoded.get(1);
         assertEquals("\"", b.getAttribute("c"));
         assertEquals("1 < 2", b.getText());
+    }
+
+    @Test
+    public void encodeContentKeepsGreaterThan() throws Exception {
+        // the JSON of mixed content with '>' is the same as in 1.2
+        XmlDocument document = parse("<a>x &gt; y <b c=\"&gt;\">z</b></a>");
+
+        assertEquals("x > y <b c=\">\">z</b>", document.getRoot().encodeContent(StandardCharsets.UTF_8));
     }
 
     private static XmlDocument parse(String xml) throws Exception {

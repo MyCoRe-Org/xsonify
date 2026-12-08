@@ -36,11 +36,6 @@ public class XmlSaxBuilder extends DefaultHandler {
      */
     protected final Map<String, XmlNamespace> prefixToNamespaceMap;
 
-    /**
-     * The namespace bindings in scope which have been declared on an element, by prefix.
-     */
-    protected final Map<String, XmlNamespace> inheritedNamespaces;
-
     // the bindings a declaration shadows, restored when it goes out of scope (empty: the prefix wasn't bound)
     private final Map<String, Deque<Optional<XmlNamespace>>> shadowedNamespaces = new HashMap<>();
 
@@ -56,7 +51,6 @@ public class XmlSaxBuilder extends DefaultHandler {
     public XmlSaxBuilder() {
         this.elementStack = new Stack<>();
         this.prefixToNamespaceMap = new HashMap<>();
-        this.inheritedNamespaces = new HashMap<>();
     }
 
     /**
@@ -113,7 +107,6 @@ public class XmlSaxBuilder extends DefaultHandler {
             if (!elementNamespace.equals(declaredNamespace)) {
                 xmlElement.setAdditionalNamespace(declaredNamespace);
             }
-            inheritedNamespaces.put(declaredNamespace.prefix(), declaredNamespace);
         }
         declaredNamespaces.clear();
 
@@ -185,10 +178,8 @@ public class XmlSaxBuilder extends DefaultHandler {
         Optional<XmlNamespace> previous = shadowed != null && !shadowed.isEmpty() ? shadowed.pop() : Optional.empty();
         if (previous.isPresent()) {
             prefixToNamespaceMap.put(prefix, previous.get());
-            inheritedNamespaces.put(prefix, previous.get());
         } else {
             prefixToNamespaceMap.remove(prefix);
-            inheritedNamespaces.remove(prefix);
         }
     }
 

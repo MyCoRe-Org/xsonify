@@ -9,8 +9,9 @@ final class XmlEscape {
     }
 
     /**
-     * Escapes a text node: {@code &}, {@code <} and {@code >} (the latter for {@code ]]>}), and carriage returns,
-     * which a parser would otherwise turn into line feeds.
+     * Escapes a text node: {@code &}, {@code <}, {@code >} in {@code ]]>}, and carriage returns, which a parser would
+     * otherwise turn into line feeds. Any other {@code >} is kept as it is, as it was written before 1.2.1, so the
+     * mixed content {@link XmlElement#encodeContent} puts into the JSON doesn't change.
      *
      * @param text the text
      * @return the escaped text
@@ -37,7 +38,8 @@ final class XmlEscape {
             String replacement = switch (c) {
                 case '&' -> "&amp;";
                 case '<' -> "&lt;";
-                case '>' -> "&gt;";
+                // only "]]>" isn't allowed in text
+                case '>' -> i >= 2 && value.charAt(i - 1) == ']' && value.charAt(i - 2) == ']' ? "&gt;" : null;
                 case '\r' -> "&#13;";
                 case '"' -> attribute ? "&quot;" : null;
                 case '\t' -> attribute ? "&#9;" : null;
