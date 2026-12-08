@@ -9,6 +9,8 @@
   </parent>
 
   <artifactId>xsonify-xsd</artifactId>
+  <name>xsonify XSD</name>
+  <description>XML schema model used by xsonify</description>
 
   <dependencies>
     <dependency>

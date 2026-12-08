@@ -9,6 +9,8 @@
   </parent>
 
   <artifactId>xsonify-serializer</artifactId>
+  <name>xsonify serializer</name>
+  <description>Converts between XML and JSON, driven by the XML schema</description>
 
   <dependencies>
     <dependency>

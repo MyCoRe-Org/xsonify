@@ -9,6 +9,8 @@
   </parent>
 
   <artifactId>xsonify-integration-tests</artifactId>
+  <name>xsonify integration tests</name>
+  <description>Integration tests of xsonify</description>
 
   <dependencies>
     <dependency>
