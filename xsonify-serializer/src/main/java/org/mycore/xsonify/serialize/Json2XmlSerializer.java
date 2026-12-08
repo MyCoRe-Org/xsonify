@@ -56,6 +56,8 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private XmlName rootName;
 
+    private String rootLocalName;
+
     private final Map<String, XmlNamespace> defaultNamespaceMap;
 
     /**
@@ -91,6 +93,7 @@ public class Json2XmlSerializer extends SerializerBase {
         throws SerializationException {
         super(xsd, settings, style);
         this.rootName = null;
+        this.rootLocalName = null;
         this.defaultNamespaceMap = new LinkedHashMap<>();
     }
 
@@ -102,6 +105,28 @@ public class Json2XmlSerializer extends SerializerBase {
      */
     public void setRootName(XmlName rootName) {
         this.rootName = rootName;
+        this.rootLocalName = null;
+    }
+
+    /**
+     * Sets the local name of the root XML element. Its namespace is the one of the global element declaration with
+     * this local name, so the caller doesn't need to know it. Like {@link #setRootName(XmlName)}, this overrides any
+     * name derived from the JSON structure.
+     *
+     * @param rootLocalName the local name of the root XML element, e.g. {@code mods}
+     */
+    public void setRootLocalName(String rootLocalName) {
+        this.rootLocalName = rootLocalName;
+        this.rootName = null;
+    }
+
+    /**
+     * Retrieves the local name of the root XML element set by {@link #setRootLocalName(String)}.
+     *
+     * @return the local name, or {@code null} if not set.
+     */
+    public String getRootLocalName() {
+        return rootLocalName;
     }
 
     /**
@@ -173,7 +198,7 @@ public class Json2XmlSerializer extends SerializerBase {
             }
             context = new SerializationContext(null, xsdElement, jsonNode);
         } else {
-            String jsonKey = getRootName(json);
+            String jsonKey = rootLocalName != null ? rootLocalName : getRootName(json);
             jsonNode = toJsonNode(jsonKey, jsonValue);
             String localName = XmlQualifiedName.of(jsonKey).localName();
             List<XsdElementDeclaration> candidates = xsd().getGlobalElementDeclarations(localName);
@@ -182,7 +207,8 @@ public class Json2XmlSerializer extends SerializerBase {
             }
             xsdElement = getXsdElement(jsonNode, null, candidates);
             if (xsdElement == null) {
-                throw new SerializationException("Unable to find root node '" + localName + "' in xsd definition");
+                throw new SerializationException("Root node '" + jsonKey + "' is declared in more than one "
+                    + "namespace. Use setRootName() with the namespace.");
             }
             context = new SerializationContext(null, xsdElement, jsonNode);
             xmlName = getName(context);

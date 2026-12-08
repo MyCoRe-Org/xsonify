@@ -100,6 +100,36 @@ public class SerializerIntegrationTest {
             true, XsAnyNamespaceStrategy.USE_EMPTY);
     }
 
+    /**
+     * json2xml with only the local name of the root, like MyCoRe configures it: the namespace comes from the schema.
+     */
+    @Test
+    public void rootLocalName() throws Exception {
+        XmlDocument xml = new XmlSaxParser().parse(getResource("/xml/mods-simple.xml"));
+        Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+        SerializerSettings settings = new SerializerSettings();
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
+        json2xml.setNamespaces(List.of(XLINK_NS));
+
+        json2xml.setRootLocalName("mods");
+        XmlDocument result = json2xml.serialize(json);
+
+        // without a prefix for it, the namespace of the root is the default namespace
+        Assertions.assertEquals(new XmlNamespace("", MODS_NS.uri()), result.getRoot().getNamespace());
+        XmlEqualityChecker.EqualityResult equality = new XmlEqualityChecker()
+            .setIgnoreAdditionalNamespaces(true)
+            .setIgnoreElementPrefix(true)
+            .equalsWithResult(xml.getRoot(), result.getRoot());
+        Assertions.assertTrue(equality.isEqual(), equality::getDifference);
+
+        json2xml.setNamespaces(List.of(MODS_NS, XLINK_NS));
+        Assertions.assertEquals(MODS_NS, json2xml.serialize(json).getRoot().getNamespace());
+
+        json2xml.setRootLocalName("unknown");
+        Assertions.assertThrows(SerializationException.class, () -> json2xml.serialize(json));
+    }
+
     @Test
     public void jpjournal() throws Exception {
         test(getResource("/xml/jportal_jpjournal_00000109.xml"), new XmlName("mycoreobject", XmlNamespace.EMPTY),
