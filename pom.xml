@@ -26,7 +26,7 @@
   </scm>
 
   <properties>
-    <jackson.version>2.18.0</jackson.version>
+    <jackson.version>2.21.9</jackson.version>
     <!-- pinned: mycore-parent 59+ switches to Java 25, xsonify targets MyCoRe 2025.12 (Java 21) -->
     <java.target.version>21</java.target.version>
     <license.name>mit</license.name>
@@ -54,7 +54,7 @@
       <dependency>
         <groupId>org.junit</groupId>
         <artifactId>junit-bom</artifactId>
-        <version>5.12.0</version>
+        <version>5.14.5</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -69,17 +69,17 @@
         <version>${jackson.version}</version>
       </dependency>
       <dependency>
-        <groupId>org.mycore</groupId>
+        <groupId>org.mycore.xsonify</groupId>
         <artifactId>xsonify-serializer</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>org.mycore</groupId>
+        <groupId>org.mycore.xsonify</groupId>
         <artifactId>xsonify-xml</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>org.mycore</groupId>
+        <groupId>org.mycore.xsonify</groupId>
         <artifactId>xsonify-xsd</artifactId>
         <version>${project.version}</version>
       </dependency>
