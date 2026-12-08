@@ -58,7 +58,7 @@ public record XmlNamespace(String prefix, String uri) {
         if (!prefix().isEmpty()) {
             sb.append(":").append(prefix());
         }
-        sb.append("=\"").append(uri()).append("\"");
+        sb.append("=\"").append(XmlEscape.attribute(uri())).append("\"");
         return sb.toString();
     }
 

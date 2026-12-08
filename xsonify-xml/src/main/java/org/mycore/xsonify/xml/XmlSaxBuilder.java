@@ -1,7 +1,12 @@
 package org.mycore.xsonify.xml;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Stack;
 
 import org.xml.sax.Attributes;
@@ -26,9 +31,16 @@ public class XmlSaxBuilder extends DefaultHandler {
 
     protected XmlDocument xmlDocument;
 
+    /**
+     * The namespace bindings in scope, by prefix.
+     */
     protected final Map<String, XmlNamespace> prefixToNamespaceMap;
 
-    protected final Map<String, XmlNamespace> inheritedNamespaces;
+    // the bindings a declaration shadows, restored when it goes out of scope (empty: the prefix wasn't bound)
+    private final Map<String, Deque<Optional<XmlNamespace>>> shadowedNamespaces = new HashMap<>();
+
+    // the namespaces declared on the next element: SAX reports them right before startElement
+    private final List<XmlNamespace> declaredNamespaces = new ArrayList<>();
 
     // SAX may report a text in several chunks: collected until the next element starts or ends
     private final StringBuilder pendingText = new StringBuilder();
@@ -39,7 +51,6 @@ public class XmlSaxBuilder extends DefaultHandler {
     public XmlSaxBuilder() {
         this.elementStack = new Stack<>();
         this.prefixToNamespaceMap = new HashMap<>();
-        this.inheritedNamespaces = new HashMap<>();
     }
 
     /**
@@ -91,16 +102,13 @@ public class XmlSaxBuilder extends DefaultHandler {
             parentElement.add(xmlElement);
         }
 
-        // Add namespaces to the element if they are not already inherited from its parent
-        for (XmlNamespace additionalNamespace : prefixToNamespaceMap.values()) {
-            if (inheritedNamespaces.containsKey(additionalNamespace.prefix())) {
-                continue;
+        // Add the namespaces declared on this element, except its own namespace
+        for (XmlNamespace declaredNamespace : declaredNamespaces) {
+            if (!elementNamespace.equals(declaredNamespace)) {
+                xmlElement.setAdditionalNamespace(declaredNamespace);
             }
-            if (!elementNamespace.equals(additionalNamespace)) {
-                xmlElement.setAdditionalNamespace(additionalNamespace);
-            }
-            inheritedNamespaces.put(additionalNamespace.prefix(), additionalNamespace);
         }
+        declaredNamespaces.clear();
 
         // Handle attributes
         for (int i = 0; i < attributes.getLength(); i++) {
@@ -151,13 +159,28 @@ public class XmlSaxBuilder extends DefaultHandler {
 
     @Override
     public void startPrefixMapping(String prefix, String uri) throws SAXException {
-        prefixToNamespaceMap.put(prefix, new XmlNamespace(prefix, uri));
+        XmlNamespace namespace = new XmlNamespace(prefix, uri);
+        XmlNamespace shadowed = prefixToNamespaceMap.put(prefix, namespace);
+        shadowedNamespaces.computeIfAbsent(prefix, p -> new ArrayDeque<>()).push(Optional.ofNullable(shadowed));
+        // a declaration repeating the binding in scope changes nothing, the element just inherits it
+        if (!namespace.equals(shadowed)) {
+            declaredNamespaces.add(namespace);
+        }
     }
 
+    /**
+     * Restores the binding the prefix had before its declaration, e.g. the default namespace of the parent after an
+     * element with {@code xmlns=""}.
+     */
     @Override
     public void endPrefixMapping(String prefix) throws SAXException {
-        prefixToNamespaceMap.remove(prefix);
-        inheritedNamespaces.remove(prefix);
+        Deque<Optional<XmlNamespace>> shadowed = shadowedNamespaces.get(prefix);
+        Optional<XmlNamespace> previous = shadowed != null && !shadowed.isEmpty() ? shadowed.pop() : Optional.empty();
+        if (previous.isPresent()) {
+            prefixToNamespaceMap.put(prefix, previous.get());
+        } else {
+            prefixToNamespaceMap.remove(prefix);
+        }
     }
 
     @Override

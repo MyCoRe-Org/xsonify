@@ -112,6 +112,13 @@ public abstract class XmlContent {
     abstract void toXml(StringBuilder sb);
 
     /**
+     * Appends this content as XML with normalized text, as used by {@link XmlElement#encodeContent}.
+     *
+     * @param sb the string builder to append to
+     */
+    abstract void toNormalizedXml(StringBuilder sb);
+
+    /**
      * Generates a pretty-formatted XML string from this XmlContent.
      *
      * @return A pretty-formatted XML string.

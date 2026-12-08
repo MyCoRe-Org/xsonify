@@ -843,7 +843,7 @@ public class XmlElement extends XmlContent {
     @Override
     public String toPrettyXml() {
         StringBuilder sb = new StringBuilder();
-        toXml(sb, "", true, true);
+        toXml(sb, "", Output.PRETTY, true);
         return sb.toString();
     }
 
@@ -855,27 +855,45 @@ public class XmlElement extends XmlContent {
     @Override
     public String toXml() {
         StringBuilder sb = new StringBuilder();
-        toXml(sb, "", false, true);
+        toXml(sb, "", Output.RAW, true);
         return sb.toString();
     }
 
     public String toXmlNoContent() {
         StringBuilder sb = new StringBuilder();
-        toXml(sb, "", false, false);
+        toXml(sb, "", Output.RAW, false);
         return sb.toString();
     }
 
     @Override
     void toPrettyXml(StringBuilder sb, String indent) {
-        toXml(sb, indent, true, true);
+        toXml(sb, indent, Output.PRETTY, true);
     }
 
     @Override
     void toXml(StringBuilder sb) {
-        toXml(sb, "", false, true);
+        toXml(sb, "", Output.RAW, true);
     }
 
-    private void toXml(StringBuilder sb, String indent, boolean pretty, boolean renderContent) {
+    @Override
+    void toNormalizedXml(StringBuilder sb) {
+        toXml(sb, "", Output.NORMALIZED, true);
+    }
+
+    /**
+     * How the XML is written.
+     */
+    private enum Output {
+        /** indented, text as it is */
+        PRETTY,
+        /** text as it is */
+        RAW,
+        /** text normalized, see {@link #contentToXml(StringBuilder)} */
+        NORMALIZED
+    }
+
+    private void toXml(StringBuilder sb, String indent, Output output, boolean renderContent) {
+        boolean pretty = output == Output.PRETTY;
         if (pretty) {
             sb.append(indent);
         }
@@ -887,7 +905,7 @@ public class XmlElement extends XmlContent {
             sb.append(" ")
                 .append(attr.getQualifiedName())
                 .append("=").append("\"")
-                .append(attr.getValue())
+                .append(XmlEscape.attribute(attr.getValue()))
                 .append("\"");
         });
         if (!renderContent || !hasContent()) {
@@ -901,10 +919,10 @@ public class XmlElement extends XmlContent {
         if (hasElements() && pretty) {
             sb.append("\n");
         }
-        if (pretty) {
-            getContent().forEach(content -> content.toPrettyXml(sb, indent + "  "));
-        } else {
-            contentToXml(sb);
+        switch (output) {
+            case PRETTY -> getContent().forEach(content -> content.toPrettyXml(sb, indent + "  "));
+            case RAW -> getContent().forEach(content -> content.toXml(sb));
+            case NORMALIZED -> contentToXml(sb);
         }
         if (hasElements() && pretty) {
             sb.append(indent);
@@ -937,7 +955,7 @@ public class XmlElement extends XmlContent {
      */
     private void contentToXml(StringBuilder sb) {
         trailingContent().forEach(trailingInfo -> {
-            trailingInfo.content().toXml(sb);
+            trailingInfo.content().toNormalizedXml(sb);
             if (trailingInfo.trailing) {
                 sb.append(" ");
             }
