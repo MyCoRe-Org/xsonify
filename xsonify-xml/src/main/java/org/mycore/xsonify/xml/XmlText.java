@@ -89,22 +89,32 @@ public class XmlText extends XmlContent {
 
     @Override
     public String toPrettyXml() {
-        return this.toString();
+        return XmlEscape.text(this.value);
     }
 
+    /**
+     * Returns this text as it is written in XML: escaped, not normalized.
+     *
+     * @return the escaped text
+     */
     @Override
     public String toXml() {
-        return this.normalize();
+        return XmlEscape.text(this.value);
     }
 
     @Override
     void toPrettyXml(StringBuilder sb, String indent) {
-        sb.append(this);
+        sb.append(XmlEscape.text(this.value));
     }
 
     @Override
     void toXml(StringBuilder sb) {
-        sb.append(this.normalize());
+        sb.append(XmlEscape.text(this.value));
+    }
+
+    @Override
+    void toNormalizedXml(StringBuilder sb) {
+        sb.append(XmlEscape.text(this.normalize()));
     }
 
 }

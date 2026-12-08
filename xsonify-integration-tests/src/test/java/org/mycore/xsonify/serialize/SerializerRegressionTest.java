@@ -10,10 +10,12 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.xml.XmlDocument;
+import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlEqualityChecker;
 import org.mycore.xsonify.xml.XmlName;
 import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlSaxParser;
+import org.mycore.xsonify.xml.XmlText;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
 
@@ -212,6 +214,60 @@ public class SerializerRegressionTest {
         XmlDocument xml = json2xml.serialize((ObjectNode) new ObjectMapper().readTree(json));
 
         assertXmlEquals(parse(expectedXml), xml, json);
+    }
+
+    /**
+     * json2xml used to write text and attribute values without escaping, so '&amp;' or '&lt;' gave XML which isn't
+     * well-formed, and it always normalized the text, even with normalizeText=false.
+     */
+    @Test
+    public void writtenXmlIsEscapedAndKeepsText() throws Exception {
+        XmlDocument xml = parse("""
+            <root>
+              <subject>
+                <topic>  Science &amp; Technology:  &lt;tags&gt;
+                  over two lines </topic>
+                <geographic>Thüringen "Grünes Herz"</geographic>
+              </subject>
+              <extension>
+                <link href="https://example.org/?a=1&amp;b=&quot;2&quot;">Die </link>
+              </extension>
+            </root>""");
+        SerializerSettings settings = new SerializerSettings(
+            SerializerSettings.DEFAULT_OMIT_ROOT_ELEMENT,
+            SerializerSettings.DEFAULT_NAMESPACE_HANDLING,
+            false,
+            SerializerSettings.DEFAULT_ELEMENT_PREFIX_HANDLING,
+            SerializerSettings.DEFAULT_ATTRIBUTE_PREFIX_HANDLING,
+            SerializerSettings.DEFAULT_JSON_STRUCTURE,
+            SerializerSettings.DEFAULT_PLAIN_TEXT_HANDLING,
+            SerializerSettings.DEFAULT_MIXED_CONTENT_HANDLING,
+            SerializerSettings.DEFAULT_ADDITIONAL_NAMESPACE_DECLARATION_STRATEGY,
+            SerializerSettings.DEFAULT_XS_ANY_NAMESPACE_STRATEGY,
+            SerializerSettings.DEFAULT_FIXED_ATTRIBUTE_HANDLING);
+
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
+        json2xml.setRootName(new XmlName("root", XmlNamespace.EMPTY));
+        String written = json2xml.serialize(json).toXml(false);
+
+        // parsing the written xml again must work and give the original document, whitespace included
+        XmlDocument reparsed = parse(written);
+        XmlEqualityChecker.EqualityResult result = new XmlEqualityChecker()
+            .equalsWithResult(xml.getRoot(), reparsed.getRoot());
+        assertTrue(result.isEqual(), () -> result.getDifference() + "\njson: " + json.toPrettyString()
+            + "\nxml: " + written);
+        // the equality checker trims text, so check the whitespace explicitly
+        XmlElement topic = reparsed.getRoot().getElements().get(0).getElements().get(0);
+        assertEquals("  Science & Technology:  <tags>\n      over two lines ", textOf(topic));
+        XmlElement link = reparsed.getRoot().getElements().get(1).getElements().get(0);
+        assertEquals("Die ", textOf(link));
+    }
+
+    private static String textOf(XmlElement element) {
+        return element.getContent().stream()
+            .map(content -> ((XmlText) content).get())
+            .reduce("", String::concat);
     }
 
     private static void assertRoundTrip(XmlDocument xml, SerializerSettings settings) throws Exception {

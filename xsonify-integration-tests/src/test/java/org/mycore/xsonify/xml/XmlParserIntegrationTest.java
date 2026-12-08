@@ -1,5 +1,7 @@
 package org.mycore.xsonify.xml;
 
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -73,7 +75,9 @@ public class XmlParserIntegrationTest extends XmlBaseTest {
         assertEquals(3, access.getContent().size());
         assertEquals(1, access.getAttributes().size());
         Assertions.assertEquals(XmlNamespace.EMPTY, access.getNamespace());
-        assertEquals("<access type=\"public\">Open <b>S</b>ource</access>", access.toXml());
+        // toXml keeps the text as it is, encodeContent normalizes it
+        assertEquals("<access type=\"public\">\n      Open <b>S\n    </b>ource\n    </access>", access.toXml());
+        assertEquals("Open <b>S</b>ource", access.encodeContent(StandardCharsets.UTF_8));
     }
 
 }
