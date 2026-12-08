@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
@@ -365,9 +367,9 @@ public class Json2XmlSerializer extends SerializerBase {
                 if (fixedValue == null) {
                     continue;
                 }
-                XmlNamespace namespace = getNamespaceForUri(attribute.getUri(), context);
-                XmlQualifiedName name = new XmlQualifiedName(namespace.prefix(), attribute.getLocalName());
-                handleAttribute(context, name.toString(), fixedValue);
+                // set directly: the local name alone may match another attribute
+                context.element().setAttribute(attribute.getLocalName(), fixedValue,
+                    getAttributeNamespace(attribute, context));
             }
         }
         // json attributes
@@ -401,11 +403,52 @@ public class Json2XmlSerializer extends SerializerBase {
             return;
         }
         XsdAttributeDeclaration attributeNode = getAttributeNode(context, attributeName);
-        String attributeNamespaceUri = attributeNode.getUri();
-        String elementNamespaceUri = context.element().getNamespace().uri();
-        XmlNamespace attributeNamespace = elementNamespaceUri.equals(attributeNamespaceUri) ? XmlNamespace.EMPTY
-            : getNamespaceForUri(attributeNamespaceUri, context);
-        element.setAttribute(attributeName, attributeValue, attributeNamespace);
+        element.setAttribute(attributeName, attributeValue, getAttributeNamespace(attributeNode, context));
+    }
+
+    /**
+     * Returns the namespace of an attribute: empty if the attribute is unqualified, otherwise its namespace with a
+     * prefix (an attribute can't use the default namespace).
+     *
+     * @param attribute the attribute declaration
+     * @param context   the context of the element of the attribute
+     * @return the namespace of the attribute
+     */
+    private XmlNamespace getAttributeNamespace(XsdAttributeDeclaration attribute, SerializationContext context) {
+        String uri = attribute.getUri();
+        // an unqualified attribute has no namespace
+        if (uri == null || uri.isEmpty()) {
+            return XmlNamespace.EMPTY;
+        }
+        if (XmlNamespace.XML.uri().equals(uri)) {
+            return XmlNamespace.XML;
+        }
+        Map<String, XmlNamespace> namespacesInScope = context.element().getNamespacesInScope();
+        // a prefix in scope first, then the namespace map, then the schema (expensive, so only if needed)
+        List<Supplier<Stream<XmlNamespace>>> sources = List.of(
+            () -> namespacesInScope.values().stream(),
+            () -> defaultNamespaceMap.values().stream(),
+            () -> xsd().collectNamespaces().values().stream().flatMap(Set::stream));
+        for (Supplier<Stream<XmlNamespace>> source : sources) {
+            XmlNamespace namespace = source.get()
+                .filter(candidate -> uri.equals(candidate.uri()) && !candidate.prefix().isEmpty())
+                // the prefix must not be bound to another namespace already
+                .filter(candidate -> {
+                    XmlNamespace inScope = namespacesInScope.get(candidate.prefix());
+                    return inScope == null || uri.equals(inScope.uri());
+                })
+                .findFirst()
+                .orElse(null);
+            if (namespace != null) {
+                return namespace;
+            }
+        }
+        // no prefix known: generate one which isn't in use
+        int i = 0;
+        while (namespacesInScope.containsKey("ns" + i)) {
+            i++;
+        }
+        return new XmlNamespace("ns" + i, uri);
     }
 
     /**
@@ -421,9 +464,12 @@ public class Json2XmlSerializer extends SerializerBase {
             .filter(attributeNode -> attributeNode.getLocalName().equals(attributeName))
             .toList();
         if (attributeNodes.size() > 1) {
-            attributeNodes = attributeNodes.stream()
-                .filter(attributeNode -> attributeNode.getUri().isEmpty()
-                    || elementNamespaceUri.equals(attributeNode.getUri()))
+            // a name without prefix is the unqualified attribute
+            List<XsdAttributeDeclaration> unqualified = attributeNodes.stream()
+                .filter(attributeNode -> attributeNode.getUri().isEmpty())
+                .toList();
+            attributeNodes = !unqualified.isEmpty() ? unqualified : attributeNodes.stream()
+                .filter(attributeNode -> elementNamespaceUri.equals(attributeNode.getUri()))
                 .toList();
         }
         if (attributeNodes.size() > 1) {
@@ -437,7 +483,7 @@ public class Json2XmlSerializer extends SerializerBase {
         if (attributeNodes.isEmpty()) {
             throw new SerializationException("Invalid '" + attributeName + "' attribute found in " + element.getName());
         }
-        return attributeNodes.get(0);
+        return attributeNodes.getFirst();
     }
 
     private void handleText(SerializationContext context) {
@@ -598,18 +644,22 @@ public class Json2XmlSerializer extends SerializerBase {
         XsdElementDeclaration xsdElement = getXsdElement(serializationNode, parentContext, candidates);
         if (xsdElement == null) {
             throw new SerializationException("Multiple element definitions of '" + localName + "' found in " +
-                parentContext.xsdElement().getLocalName() + ". Getting the element declaration is therefore ambiguous.");
+                parentContext.xsdElement().getLocalName() + ". Getting the element declaration is therefore " +
+                "ambiguous.");
         }
         return xsdElement;
     }
 
     private XsdElementDeclaration getXsdElement(SerializationNode serializationNode,
         SerializationContext parentContext, List<XsdElementDeclaration> candidates) {
-        // the same element declared more than once in the content model, like resolveChildDeclaration of the xsd
-        XsdElementDeclaration first = candidates.get(0);
-        if (candidates.stream().allMatch(
-            candidate -> candidate.getName().equals(first.getName()) && first.hasSameType(candidate))) {
+        XsdElementDeclaration first = candidates.getFirst();
+        if (candidates.size() == 1) {
             return first;
+        }
+        // the same element declared more than once in the content model: the first one if they have the same type,
+        // like resolveChildDeclaration of the xsd, otherwise ambiguous
+        if (candidates.stream().allMatch(candidate -> first.getName().equals(candidate.getName()))) {
+            return candidates.stream().allMatch(first::hasSameType) ? first : null;
         }
         String prefix = serializationNode.getName().prefix();
         XmlNamespace namespace = getNamespaceForPrefix(prefix, serializationNode, parentContext);

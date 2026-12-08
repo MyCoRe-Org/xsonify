@@ -1,6 +1,8 @@
 package org.mycore.xsonify.serialize;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +15,7 @@ import org.mycore.xsonify.xml.XmlSaxParser;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -34,6 +37,21 @@ public class Json2XmlRepeatedElementTest {
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
         json2xml.setRootName(new XmlName("root", new XmlNamespace("r", "https://test.com/repeated")));
         assertEquals(xml, json2xml.serialize(json).toXml(false));
+    }
+
+    /**
+     * The same element declared twice with different types (the schema is invalid): json2xml can't choose a
+     * declaration, like resolveChildDeclaration of the xsd.
+     */
+    @Test
+    public void differentTypesAreAmbiguous() throws Exception {
+        Xsd xsd = XsdUtil.getXsdFromResource("repeatedElementTest.xsd");
+        ObjectNode json = (ObjectNode) new ObjectMapper().readTree("""
+            { "a": [ { "$": "1" } ] }""");
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, new SerializerSettings());
+        json2xml.setRootName(new XmlName("invalid", new XmlNamespace("r", "https://test.com/repeated")));
+        SerializationException exception = assertThrows(SerializationException.class, () -> json2xml.serialize(json));
+        assertTrue(exception.getMessage().contains("ambiguous"), exception.getMessage());
     }
 
 }

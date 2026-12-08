@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsdFragment/maven-4.0.0.xsdFragment">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" child.project.url.inherit.append.path="false">
   <modelVersion>4.0.0</modelVersion>
   <parent>
     <groupId>org.mycore</groupId>
@@ -10,12 +10,16 @@
   <artifactId>xsonify-parent</artifactId>
   <version>2.0-SNAPSHOT</version>
   <packaging>pom</packaging>
+  <name>xsonify</name>
+  <description>Converts between XML and JSON, driven by the XML schema</description>
+  <url>https://github.com/MyCoRe-Org/xsonify</url>
 
   <inceptionYear>2023</inceptionYear>
 
   <licenses>
     <license>
       <name>MIT-License</name>
+      <url>https://opensource.org/licenses/MIT</url>
     </license>
   </licenses>
   <scm>
@@ -26,7 +30,7 @@
   </scm>
 
   <properties>
-    <jackson.version>2.18.0</jackson.version>
+    <jackson.version>2.21.9</jackson.version>
     <!-- pinned: mycore-parent 59+ switches to Java 25, xsonify targets MyCoRe 2025.12 (Java 21) -->
     <java.target.version>21</java.target.version>
     <license.name>mit</license.name>
@@ -64,7 +68,7 @@
       <dependency>
         <groupId>org.junit</groupId>
         <artifactId>junit-bom</artifactId>
-        <version>5.12.0</version>
+        <version>5.14.5</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -79,6 +83,21 @@
         <version>${jackson.version}</version>
       </dependency>
       <dependency>
+        <groupId>org.mycore.xsonify</groupId>
+        <artifactId>xsonify-serializer</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.mycore.xsonify</groupId>
+        <artifactId>xsonify-xml</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.mycore.xsonify</groupId>
+        <artifactId>xsonify-xsd</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
         <!-- XML Schema component model (XSModel); xml-apis is part of the JDK (java.xml) -->
         <groupId>xerces</groupId>
         <artifactId>xercesImpl</artifactId>
@@ -89,21 +108,6 @@
             <artifactId>xml-apis</artifactId>
           </exclusion>
         </exclusions>
-      </dependency>
-      <dependency>
-        <groupId>org.mycore</groupId>
-        <artifactId>xsonify-serializer</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.mycore</groupId>
-        <artifactId>xsonify-xml</artifactId>
-        <version>${project.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.mycore</groupId>
-        <artifactId>xsonify-xsd</artifactId>
-        <version>${project.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

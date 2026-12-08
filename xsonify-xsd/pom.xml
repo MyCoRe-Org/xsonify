@@ -9,24 +9,8 @@
   </parent>
 
   <artifactId>xsonify-xsd</artifactId>
-
-  <dependencies>
-    <dependency>
-      <groupId>org.mycore.xsonify</groupId>
-      <artifactId>xsonify-xml</artifactId>
-      <version>${project.version}</version>
-    </dependency>
-    <dependency>
-      <!-- embedded and relocated by the maven-shade-plugin, see below -->
-      <groupId>xerces</groupId>
-      <artifactId>xercesImpl</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter-api</artifactId>
-      <scope>test</scope>
-    </dependency>
-  </dependencies>
+  <name>xsonify XSD</name>
+  <description>XML schema model used by xsonify</description>
 
   <build>
     <plugins>
@@ -50,10 +34,10 @@
         <artifactId>maven-shade-plugin</artifactId>
         <executions>
           <execution>
-            <phase>package</phase>
             <goals>
               <goal>shade</goal>
             </goals>
+            <phase>package</phase>
             <configuration>
               <dependencyReducedPomLocation>${project.build.directory}/dependency-reduced-pom.xml</dependencyReducedPomLocation>
               <artifactSet>
@@ -107,21 +91,53 @@
         <executions>
           <execution>
             <id>add-module-info</id>
-            <phase>package</phase>
             <goals>
               <goal>run</goal>
             </goals>
+            <phase>package</phase>
             <configuration>
               <target>
                 <jar destfile="${project.build.directory}/${project.build.finalName}.jar" update="true">
-                  <fileset dir="${project.build.outputDirectory}" includes="module-info.class"/>
+                  <fileset dir="${project.build.outputDirectory}" includes="module-info.class" />
                 </jar>
               </target>
             </configuration>
           </execution>
         </executions>
       </plugin>
+      <plugin>
+        <groupId>com.github.ekryd.sortpom</groupId>
+        <artifactId>sortpom-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>verify-sort-pom</id>
+            <configuration>
+              <!-- after the maven-shade-plugin the project file is the dependency-reduced POM, which a later
+                   validate (e.g. forked by javadoc:javadoc) would check instead -->
+              <pomFile>${project.basedir}/pom.xml</pomFile>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.mycore.xsonify</groupId>
+      <artifactId>xsonify-xml</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <!-- embedded and relocated by the maven-shade-plugin, see above -->
+      <groupId>xerces</groupId>
+      <artifactId>xercesImpl</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 
 </project>

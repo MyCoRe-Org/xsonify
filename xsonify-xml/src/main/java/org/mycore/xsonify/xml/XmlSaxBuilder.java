@@ -13,8 +13,9 @@ import org.xml.sax.helpers.DefaultHandler;
  * <p>Features currently not supported by this XmlSaxBuilder include:</p>
  * <ul>
  *   <li>Processing instructions: This implementation does not currently handle XML processing instructions.</li>
- *   <li>DTDs (Document Type Definitions): This parser does not validate or process DTDs within the XML document.</li>
- *   <li>XML entities: This implementation does not support resolving or handling XML entities.</li>
+ *   <li>DTDs (Document Type Definitions): The DOCTYPE is not kept in the document, and the document is not validated
+ *   against the DTD. The SAX parser reads the DTD though, so the entities it declares are expanded.</li>
+ *   <li>XML entities: Entity references are expanded by the SAX parser; the document keeps only their text.</li>
  *   <li>CDATA sections: Currently, this parser does not distinguish CDATA sections and treats them as regular text nodes.</li>
  *   <li>XML comments: This implementation does not capture or preserve comments from the XML document.</li>
  * </ul>
@@ -168,8 +169,9 @@ public class XmlSaxBuilder extends DefaultHandler {
 
     /**
      * Adds the text collected since the last element start or end to the current element. Text which consists only of
-     * whitespace or control characters ({@link String#trim()}) is dropped, except a single space. The decision is made for the whole text, not for every chunk SAX reports, so the
-     * result doesn't depend on how the SAX parser splits the text.
+     * whitespace or control characters ({@link String#trim()}) is dropped, except a single space. The decision is made
+     * for the whole text, not for every chunk SAX reports, so the result doesn't depend on how the SAX parser splits
+     * the text (e.g. at character references like {@code &#10;}).
      */
     private void flushText() {
         if (pendingText.isEmpty()) {
@@ -194,7 +196,7 @@ public class XmlSaxBuilder extends DefaultHandler {
         if (element.getContent().isEmpty()) {
             return null;
         }
-        return element.getContent().get(element.getContent().size() - 1);
+        return element.getContent().getLast();
     }
 
 }

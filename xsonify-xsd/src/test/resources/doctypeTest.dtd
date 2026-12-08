@@ -1,2 +1,0 @@
-<!-- an (almost) empty DTD for doctypeTest.xsd -->
-<!ENTITY % schemaPrefix "xs:">

@@ -9,6 +9,8 @@
   </parent>
 
   <artifactId>xsonify-xml</artifactId>
+  <name>xsonify XML</name>
+  <description>XML model and SAX parser used by xsonify</description>
 
   <dependencies>
     <dependency>

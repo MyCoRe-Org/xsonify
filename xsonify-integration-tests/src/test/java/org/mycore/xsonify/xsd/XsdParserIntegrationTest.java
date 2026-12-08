@@ -145,13 +145,15 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
     }
 
     /**
-     * The DTD of a schema document is not a schema document.
+     * A schema document with a DOCTYPE, loaded through the catalog and as a resource: its relative DTD is resolved
+     * against the schema document, and it is not a schema document itself.
      */
     @Test
     public void doctype() throws Exception {
-        Xsd xsd = getXsd("doctypeTest.xsd");
-        assertNotNull(xsd.getGlobalElementDeclaration(name("doctypeTest", "https://test.com/doctype")));
-        assertEquals(List.of("doctypeTest.xsd"), List.copyOf(xsd.getDocumentMap().keySet()));
+        for (Xsd xsd : List.of(getXsd("doctypeTest.xsd"), XsdUtil.getXsdFromResource("xsd/test/doctypeTest.xsd"))) {
+            assertNotNull(xsd.getGlobalElementDeclaration(name("doctypeTest", "https://test.com/doctype")));
+            assertEquals(1, xsd.getDocumentMap().size());
+        }
     }
 
     @Test

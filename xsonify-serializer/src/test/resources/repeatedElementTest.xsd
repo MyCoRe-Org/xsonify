@@ -13,4 +13,14 @@
     </xs:complexType>
   </xs:element>
 
+  <!-- same name, different types: violates Element Declarations Consistent, but is parsed anyway -->
+  <xs:element name="invalid">
+    <xs:complexType>
+      <xs:choice maxOccurs="unbounded">
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="a" type="xs:integer"/>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
 </xs:schema>
