@@ -22,7 +22,7 @@
       <url>https://opensource.org/licenses/MIT</url>
     </license>
   </licenses>
-  <scm>
+  <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false">
     <connection>scm:git:https://github.com/MyCoRe-Org/xsonify.git</connection>
     <developerConnection>scm:git:https://github.com/MyCoRe-Org/xsonify.git</developerConnection>
     <url>https://github.com/MyCoRe-Org/xsonify/tree/main</url>
@@ -47,6 +47,16 @@
             <excludeArtifacts>
               <excludeArtifact>xsonify-integration-tests</excludeArtifact>
             </excludeArtifacts>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <configuration>
+            <!-- the tests use the plain xercesImpl (the jar of xsonify-xsd embeds it relocated). It contains
+                 org.w3c.dom.html (split package with jdk.xml.dom), which breaks the boot layer when the surefire
+                 booter (classpath) and xercesImpl (module path) are mixed -->
+            <useModulePath>false</useModulePath>
           </configuration>
         </plugin>
       </plugins>
@@ -86,6 +96,18 @@
         <groupId>org.mycore.xsonify</groupId>
         <artifactId>xsonify-xsd</artifactId>
         <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <!-- XML Schema component model (XSModel); xml-apis is part of the JDK (java.xml) -->
+        <groupId>xerces</groupId>
+        <artifactId>xercesImpl</artifactId>
+        <version>2.12.2</version>
+        <exclusions>
+          <exclusion>
+            <groupId>xml-apis</groupId>
+            <artifactId>xml-apis</artifactId>
+          </exclusion>
+        </exclusions>
       </dependency>
     </dependencies>
   </dependencyManagement>

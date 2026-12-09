@@ -12,11 +12,125 @@
   <name>xsonify XSD</name>
   <description>XML schema model used by xsonify</description>
 
+  <build>
+    <plugins>
+      <plugin>
+        <!-- always create the plain jar, otherwise the maven-shade-plugin shades its own output again -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <forceCreation>true</forceCreation>
+        </configuration>
+      </plugin>
+      <plugin>
+        <!--
+          Embeds Xerces into the jar, relocated to org.mycore.xsonify.xsd.internal.xerces and without its
+          META-INF/services: as a plain dependency xercesImpl would replace the JDK's JAXP implementation (SAX, DOM,
+          schema validation) of the whole application, and it doesn't work on the module path (org.w3c.dom.html is
+          also in jdk.xml.dom). The code is compiled and tested against org.apache.xerces; the relocation happens
+          when the jar is packaged. The dependency-reduced POM doesn't list xercesImpl any more.
+        -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <phase>package</phase>
+            <configuration>
+              <dependencyReducedPomLocation>${project.build.directory}/dependency-reduced-pom.xml</dependencyReducedPomLocation>
+              <artifactSet>
+                <includes>
+                  <include>xerces:xercesImpl</include>
+                </includes>
+              </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>org.apache</pattern>
+                  <shadedPattern>org.mycore.xsonify.xsd.internal.xerces</shadedPattern>
+                  <includes>
+                    <include>org.apache.xerces.**</include>
+                    <include>org.apache.html.**</include>
+                    <include>org.apache.wml.**</include>
+                    <include>org.apache.xml.serialize.**</include>
+                  </includes>
+                </relocation>
+              </relocations>
+              <filters>
+                <filter>
+                  <artifact>xerces:xercesImpl</artifact>
+                  <excludes>
+                    <exclude>META-INF/**</exclude>
+                    <exclude>org/w3c/**</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.IncludeResourceTransformer">
+                  <resource>META-INF/xerces/LICENSE</resource>
+                  <file>src/main/xerces/LICENSE</file>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.IncludeResourceTransformer">
+                  <resource>META-INF/xerces/NOTICE</resource>
+                  <file>src/main/xerces/NOTICE</file>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.IncludeResourceTransformer">
+                  <resource>META-INF/xerces/README</resource>
+                  <file>src/main/xerces/README</file>
+                </transformer>
+              </transformers>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!-- the maven-shade-plugin drops module-info.class: add it again to the shaded jar -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>add-module-info</id>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <phase>package</phase>
+            <configuration>
+              <target>
+                <jar destfile="${project.build.directory}/${project.build.finalName}.jar" update="true">
+                  <fileset dir="${project.build.outputDirectory}" includes="module-info.class" />
+                </jar>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>com.github.ekryd.sortpom</groupId>
+        <artifactId>sortpom-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>verify-sort-pom</id>
+            <configuration>
+              <!-- after the maven-shade-plugin the project file is the dependency-reduced POM, which a later
+                   validate (e.g. forked by javadoc:javadoc) would check instead -->
+              <pomFile>${project.basedir}/pom.xml</pomFile>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
   <dependencies>
     <dependency>
       <groupId>org.mycore.xsonify</groupId>
       <artifactId>xsonify-xml</artifactId>
-      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <!-- embedded and relocated by the maven-shade-plugin, see above -->
+      <groupId>xerces</groupId>
+      <artifactId>xercesImpl</artifactId>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

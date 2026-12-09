@@ -1,6 +1,5 @@
 package org.mycore.xsonify.serialize;
 
-import org.mycore.xsonify.serialize.detector.XsdDetectorException;
 import org.mycore.xsonify.serialize.detector.XsdJsonPrimitiveDetector;
 import org.mycore.xsonify.serialize.detector.XsdMixedContentDetector;
 import org.mycore.xsonify.serialize.detector.XsdPrefixConflictDetector;
@@ -55,19 +54,15 @@ public abstract class SerializerBase {
         this.settings = settings;
         this.style = style;
 
-        try {
-            this.mixedContentDetector = new XsdMixedContentDetector(xsd);
-            if (SerializerSettings.JsonStructure.SCHEMA_BASED.equals(settings.jsonStructure())) {
-                this.repeatableElementDetector = new XsdRepeatableElementDetector(xsd);
-            }
-            if (SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings.attributePrefixHandling()) ||
-                SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings.elementPrefixHandling())) {
-                this.prefixConflictDetector = new XsdPrefixConflictDetector(xsd);
-            }
-            this.jsonPrimitiveDetector = new XsdJsonPrimitiveDetector(xsd);
-        } catch (XsdDetectorException detectorException) {
-            throw new SerializationException("Unable to create serializer", detectorException);
+        this.mixedContentDetector = new XsdMixedContentDetector(xsd);
+        if (SerializerSettings.JsonStructure.SCHEMA_BASED.equals(settings.jsonStructure())) {
+            this.repeatableElementDetector = new XsdRepeatableElementDetector(xsd);
         }
+        if (SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings.attributePrefixHandling()) ||
+            SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings.elementPrefixHandling())) {
+            this.prefixConflictDetector = new XsdPrefixConflictDetector(xsd);
+        }
+        this.jsonPrimitiveDetector = new XsdJsonPrimitiveDetector(xsd);
     }
 
     /**

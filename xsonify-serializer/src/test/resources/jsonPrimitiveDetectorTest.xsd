@@ -3,6 +3,8 @@
            targetNamespace="https://test.com/jsonPrimitiveDetectorTest"
            elementFormDefault="qualified">
 
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
+
   <xs:element name="person">
     <xs:complexType>
       <xs:sequence>
@@ -49,7 +51,7 @@
   <xs:element name="integer" type="myPositiveInteger"/>
   <xs:simpleType name="myPositiveInteger">
     <xs:restriction base="xs:positiveInteger">
-      <xs:minInclusive value="0"/>
+      <xs:minInclusive value="1"/>
     </xs:restriction>
   </xs:simpleType>
 

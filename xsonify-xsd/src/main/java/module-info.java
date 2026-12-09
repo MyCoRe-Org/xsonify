@@ -11,15 +11,17 @@
  *
  * <p><strong>Module Features:</strong></p>
  * <ul>
- *     <li>Parsing XSD files to build an internal representation.</li>
- *     <li>Validation of XSD files against the standard schema.</li>
- *     <li>Utilities for manipulating and querying XSD nodes.</li>
+ *     <li>Loading XSD files with Xerces-J, including imports, includes and redefines.</li>
+ *     <li>Checking the schema: errors in the schema are fatal.</li>
+ *     <li>Querying the element and attribute declarations, their content models and simple types.</li>
  * </ul>
  */
 module org.mycore.xsonify.xsd {
     requires java.xml;
     requires org.mycore.xsonify.xml;
+    // Xerces (XML Schema component model) is only needed to compile: the jar contains it, relocated to the
+    // non-exported package org.mycore.xsonify.xsd.internal.xerces (see pom.xml)
+    requires static xercesImpl;
 
     exports org.mycore.xsonify.xsd;
-    exports org.mycore.xsonify.xsd.node;
 }

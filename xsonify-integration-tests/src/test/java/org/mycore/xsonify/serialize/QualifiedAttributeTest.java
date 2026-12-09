@@ -1,6 +1,7 @@
 package org.mycore.xsonify.serialize;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,9 +20,8 @@ import org.mycore.xsonify.xml.XmlName;
 import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlSaxParser;
 import org.mycore.xsonify.xsd.Xsd;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdUtil;
-import org.mycore.xsonify.xsd.node.XsdAttribute;
-import org.mycore.xsonify.xsd.node.XsdElement;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -101,6 +101,27 @@ public class QualifiedAttributeTest {
     }
 
     /**
+     * The same next to a value of the local attribute: both survive the round trip.
+     */
+    @Test
+    public void fixedAttributeNextToLocal() throws Exception {
+        SerializerSettings settings = new SerializerSettingsBuilder()
+            .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
+            .build();
+        XmlDocument xml = parse("""
+            <q:root xmlns:q="https://test.com/qualified">
+              <q:fixedElement q:type="fixedValue" type="t"/>
+            </q:root>""");
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
+        json2xml.setRootName(new XmlName("root", new XmlNamespace("q", URI)));
+
+        XmlElement fixedElement = json2xml.serialize(json).getRoot().getElements().getFirst();
+        assertEquals("fixedValue", fixedElement.getAttribute("type", URI), json::toPrettyString);
+        assertEquals("t", fixedElement.getAttribute("type", ""), json::toPrettyString);
+    }
+
+    /**
      * An attribute name without prefix which matches a qualified and an unqualified attribute is the unqualified one.
      */
     @Test
@@ -127,18 +148,16 @@ public class QualifiedAttributeTest {
     }
 
     /**
-     * An attribute reference is as qualified as the declaration it refers to.
+     * The attribute declarations have the namespace the attributes have in a document: an attribute reference the one
+     * of the declaration it refers to, a local attribute none unless it is qualified by form.
      */
     @Test
-    public void attributeReference() {
-        XsdElement element = xsd.getNamedNode(XsdElement.class, "element", URI);
-        XsdAttribute reference = element.collectAttributes().stream()
-            .filter(attribute -> attribute.getReference() != null)
-            .filter(attribute -> attribute.getReference().getLocalName().equals("global"))
-            .findFirst()
-            .orElseThrow();
-        assertTrue(reference.isQualified());
-        assertEquals(new XmlExpandedName("global", URI), reference.getDocumentName());
+    public void attributeNamespaces() {
+        XsdElementDeclaration element = xsd.getGlobalElementDeclaration(new XmlExpandedName("element", URI));
+        assertNotNull(element.getAttribute(new XmlExpandedName("global", URI)));
+        assertNotNull(element.getAttribute(new XmlExpandedName("local", "")));
+        assertNotNull(element.getAttribute(new XmlExpandedName("form", URI)));
+        assertNull(element.getAttribute(new XmlExpandedName("local", URI)));
     }
 
     private static XmlDocument toXml(String json, XmlNamespace rootNamespace) throws Exception {

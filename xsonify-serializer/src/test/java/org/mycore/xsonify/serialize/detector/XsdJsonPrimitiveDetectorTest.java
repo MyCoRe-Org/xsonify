@@ -21,7 +21,6 @@ public class XsdJsonPrimitiveDetectorTest {
     @Test
     public void detect() throws ParserConfigurationException, SAXException, XsdDetectorException, XsdParseException {
         Xsd xsd = XsdUtil.getXsdFromResource("jsonPrimitiveDetectorTest.xsd");
-        System.out.println(xsd.toTreeString());
         XsdJsonPrimitiveDetector detector = new XsdJsonPrimitiveDetector(xsd);
 
         // person

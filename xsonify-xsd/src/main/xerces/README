@@ -1,0 +1,10 @@
+This jar contains Apache Xerces-J 2.12.2 (https://xerces.apache.org/xerces2-j/), licensed under the Apache License,
+Version 2.0 (see LICENSE and NOTICE in this directory). xsonify uses it for the XML Schema component model (XSModel).
+
+Modifications made by xsonify, at build time with the maven-shade-plugin:
+- the packages org.apache.xerces, org.apache.html, org.apache.wml and org.apache.xml.serialize are relocated to
+  org.mycore.xsonify.xsd.internal.xerces.*, so that this copy can't clash with another Xerces on the classpath
+- META-INF/services is removed, so that this copy doesn't register itself as the JAXP implementation
+  (SAXParserFactory, DocumentBuilderFactory, SchemaFactory, ...) of the application
+- the package org.w3c.dom.html is removed, it is part of the JDK (module jdk.xml.dom)
+The code itself is unchanged.

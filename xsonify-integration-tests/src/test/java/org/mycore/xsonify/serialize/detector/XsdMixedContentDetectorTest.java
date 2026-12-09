@@ -6,7 +6,7 @@ import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
-import org.mycore.xsonify.xsd.node.XsdElement;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
 
 import java.util.List;
 import java.util.Map;
@@ -22,7 +22,7 @@ public class XsdMixedContentDetectorTest extends XsdDetectorTest {
         XsdMixedContentDetector feature = new XsdMixedContentDetector(modsXsd);
 
         List<XmlExpandedName> mixed = feature.getMixedContentElements().stream()
-            .map(XsdElement::getName)
+            .map(XsdElementDeclaration::getName)
             .toList();
         assertEquals(6, mixed.size());
         assertTrue(mixed.contains(new XmlExpandedName("extension", "http://www.loc.gov/mods/v3")));
