@@ -6,7 +6,7 @@
  * <p>This module has dependencies on the following modules:</p>
  * <ul>
  *     <li>{@code java.xml} - Required for XML parsing and manipulation.</li>
- *     <li>{@code org.mycore.xsonify.xml} - Required for advanced XML features.</li>
+ *     <li>{@code org.mycore.xsonify.xml} - XML names, paths, and JDOM2 types.</li>
  * </ul>
  *
  * <p><strong>Module Features:</strong></p>
@@ -17,8 +17,8 @@
  * </ul>
  */
 module org.mycore.xsonify.xsd {
-    requires java.xml;
-    requires org.mycore.xsonify.xml;
+    requires transitive java.xml;
+    requires transitive org.mycore.xsonify.xml;
     // Xerces (XML Schema component model) is only needed to compile: the jar contains it, relocated to the
     // non-exported package org.mycore.xsonify.xsd.internal.xerces (see pom.xml)
     requires static xercesImpl;

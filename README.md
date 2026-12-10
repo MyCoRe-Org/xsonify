@@ -24,10 +24,22 @@ declarations of the elements and attributes: their content models, attributes an
 
 For details, refer to the [xsonify-xsd README](xsonify-xsd/README.md).
 
+### 3. xsonify-xml
+
+XML documents are [JDOM2](http://www.jdom.org/) documents (`org.jdom2.Document`, `Element`, `Namespace`). This module
+adds what xsonify needs on top of JDOM: names and paths (`XmlName`, `XmlExpandedName`, `XmlPath`), the content of an
+element as xsonify sees it (`XmlContents`) and namespace helpers (`XmlNamespaces`).
+
+xsonify only looks at elements and text: comments, processing instructions and entity references are ignored, adjacent
+text and CDATA nodes are one text, and text consisting only of whitespace is formatting and ignored, except a single
+space.
+
+Be aware that JDOM's `Namespace.equals` compares the URIs only. `XmlName` and `XmlNamespaces.same` compare the prefixes
+too.
+
 ## LIMITATIONS, BUGS AND TODO
 
 * mods uses different xlink namespace than mycore. Currently, the check is deactivated in xsonify, but shouldn't be
   because it can lead to unexpected behaviour.
-* fix XmlEqualityChecker debug -> should break as soon as there is a conflict (breaks at root currently)
 * remove fixed values of xsd -> optional
 * see the [limitations of xsonify-xsd](xsonify-xsd/README.md#limitations)

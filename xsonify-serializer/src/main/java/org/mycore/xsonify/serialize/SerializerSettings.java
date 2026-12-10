@@ -147,7 +147,8 @@ public record SerializerSettings(
      */
     public enum MixedContentHandling {
         /**
-         * The mixed content is encoded using UTF-8.
+         * The mixed content is written as an XML string, normalized if {@link SerializerSettings#normalizeText()} is
+         * set.
          */
         UTF_8_ENCODING,
         /**

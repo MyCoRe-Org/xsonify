@@ -1,36 +1,27 @@
 package org.mycore.xsonify.xsd;
 
-import org.mycore.xsonify.xml.XmlDocument;
-import org.mycore.xsonify.xml.XmlEntityResolverDocumentLoader;
-import org.mycore.xsonify.xml.XmlParseException;
-import org.mycore.xsonify.xml.XmlParser;
-import org.mycore.xsonify.xml.XmlSaxParser;
-import org.xml.sax.SAXException;
-
-import javax.xml.catalog.CatalogResolver;
-import javax.xml.parsers.ParserConfigurationException;
 import java.io.IOException;
 import java.net.URL;
 
+import javax.xml.catalog.CatalogResolver;
+
+import org.jdom2.Document;
+import org.jdom2.JDOMException;
+import org.jdom2.input.SAXBuilder;
+
 public abstract class XsdBaseTest {
 
-    public XmlDocument getXml(String resourceName)
-        throws ParserConfigurationException, SAXException, IOException, XmlParseException {
+    public Document getXml(String resourceName) throws JDOMException, IOException {
         URL resource = XsdBaseTest.class.getResource(resourceName);
         if (resource == null) {
             throw new IllegalArgumentException("Unable to locate resource '" + resourceName + "'.");
         }
-        XmlParser parser = new XmlSaxParser();
-        return parser.parse(resource);
+        return new SAXBuilder().build(resource);
     }
 
-    public Xsd getXsd(String schemaLocation)
-        throws IOException, XsdParseException, ParserConfigurationException, SAXException {
+    public Xsd getXsd(String schemaLocation) throws IOException, XsdParseException {
         CatalogResolver catalogResolver = XsdUtil.createCatalogResolver("catalog.xml");
-        XmlEntityResolverDocumentLoader loader = new XmlEntityResolverDocumentLoader(catalogResolver,
-            new XmlSaxParser());
-        XsdParser parser = new XsdParser(loader);
-        return parser.parse(schemaLocation);
+        return new XsdParser(catalogResolver).parse(schemaLocation);
     }
 
 }

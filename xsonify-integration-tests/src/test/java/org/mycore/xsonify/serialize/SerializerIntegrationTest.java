@@ -13,6 +13,12 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
+import org.jdom2.input.SAXBuilder;
+import org.jdom2.output.Format;
+import org.jdom2.output.XMLOutputter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -24,42 +30,36 @@ import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 import org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStrategy;
-import org.mycore.xsonify.xml.XmlDocument;
-import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlEqualityChecker;
 import org.mycore.xsonify.xml.XmlName;
-import org.mycore.xsonify.xml.XmlNamespace;
-import org.mycore.xsonify.xml.XmlParser;
-import org.mycore.xsonify.xml.XmlSaxParser;
+import org.mycore.xsonify.xml.XmlNamespaces;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
-
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 public class SerializerIntegrationTest {
 
-    public static final XmlNamespace TEST_NS = new XmlNamespace("", "https://test.com/v1");
+    public static final Namespace TEST_NS = Namespace.getNamespace("", "https://test.com/v1");
 
-    public static final XmlNamespace ELEMENT_NS = new XmlNamespace("et", "https://test.com/element");
+    public static final Namespace ELEMENT_NS = Namespace.getNamespace("et", "https://test.com/element");
 
-    public static final XmlNamespace CIRCULAR_NS = new XmlNamespace("ct", "https://test.com/circular");
+    public static final Namespace CIRCULAR_NS = Namespace.getNamespace("ct", "https://test.com/circular");
 
-    public static final XmlNamespace REDEFINE_NS = new XmlNamespace("re", "https://test.com/redefine");
+    public static final Namespace REDEFINE_NS = Namespace.getNamespace("re", "https://test.com/redefine");
 
-    public static final XmlNamespace ORDER_NS = new XmlNamespace("ot", "https://test.com/order");
+    public static final Namespace ORDER_NS = Namespace.getNamespace("ot", "https://test.com/order");
 
-    public static final XmlNamespace ATTRIBUTE_NS = new XmlNamespace("at", "https://test.com/attribute");
+    public static final Namespace ATTRIBUTE_NS = Namespace.getNamespace("at", "https://test.com/attribute");
 
     @Disabled
     @Test
     public void test() throws Exception {
         // load xml
         URL resource = getResource("/xml/bibthk_mods_00005057.xml");
-        XmlParser parser = new XmlSaxParser();
-        XmlDocument xmlDocument = parser.parse(resource);
+        Document xmlDocument = new SAXBuilder().build(resource);
 
-        // System.out.println(xmlDocument.toXml(true));
+        // System.out.println(new XMLOutputter(Format.getPrettyFormat()).outputString(xmlDocument));
 
         // load xsd
         String schemaLocation = XsdUtil.getXsdSchemaLocation(xmlDocument);
@@ -82,15 +82,14 @@ public class SerializerIntegrationTest {
         ObjectNode serializedJson = xml2jsonSerializer.serialize(xmlDocument);
         System.out.println(serializedJson.toPrettyString());
 
-        //Map<String, XmlNamespace> stringXmlNamespaceMap = xmlDocument.collectNamespaces();
+        //Map<String, Namespace> stringXmlNamespaceMap = xmlDocument.collectNamespaces();
 
         // back to xml
-        Json2XmlSerializer json2xmlSerializer = new Json2XmlSerializer(xsd, settings)
-            .addNamespace(new XmlNamespace("xsi", "http://www.w3.org/2001/XMLSchema-instance"))
-            .addNamespace(new XmlNamespace("mods", "http://www.loc.gov/mods/v3"));
+        Json2XmlSerializer json2xmlSerializer = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.inferRoot(List.of(XSI_NS, MODS_NS)));
 
-        XmlDocument serializedXml = json2xmlSerializer.serialize(serializedJson);
-        System.out.println(serializedXml.toXml(true));
+        Document serializedXml = json2xmlSerializer.serialize(serializedJson);
+        System.out.println(new XMLOutputter(Format.getPrettyFormat()).outputString(serializedXml));
     }
 
     @Test
@@ -105,47 +104,50 @@ public class SerializerIntegrationTest {
      */
     @Test
     public void rootLocalName() throws Exception {
-        XmlDocument xml = new XmlSaxParser().parse(getResource("/xml/mods-simple.xml"));
+        Document xml = new SAXBuilder().build(getResource("/xml/mods-simple.xml"));
         Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
         SerializerSettings settings = new SerializerSettings();
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
-        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
-        json2xml.setNamespaces(List.of(XLINK_NS));
-
-        json2xml.setRootLocalName("mods");
-        XmlDocument result = json2xml.serialize(json);
+        List<Namespace> namespaces = new ArrayList<>(List.of(XLINK_NS));
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.withRootLocalName("mods", namespaces));
+        namespaces.add(MODS_NS);
+        Document result = json2xml.serialize(json);
 
         // without a prefix for it, the namespace of the root is the default namespace
-        Assertions.assertEquals(new XmlNamespace("", MODS_NS.uri()), result.getRoot().getNamespace());
+        Assertions.assertEquals("", result.getRootElement().getNamespacePrefix());
+        Assertions.assertEquals(MODS_NS.getURI(), result.getRootElement().getNamespaceURI());
         XmlEqualityChecker.EqualityResult equality = new XmlEqualityChecker()
             .setIgnoreAdditionalNamespaces(true)
             .setIgnoreElementPrefix(true)
-            .equalsWithResult(xml.getRoot(), result.getRoot());
+            .equalsWithResult(xml.getRootElement(), result.getRootElement());
         Assertions.assertTrue(equality.isEqual(), equality::getDifference);
 
-        json2xml.setNamespaces(List.of(MODS_NS, XLINK_NS));
-        Assertions.assertEquals(MODS_NS, json2xml.serialize(json).getRoot().getNamespace());
+        Json2XmlSerializer prefixed = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.withRootLocalName("mods", namespaces));
+        Assertions.assertTrue(XmlNamespaces.same(MODS_NS, prefixed.serialize(json).getRootElement().getNamespace()));
 
-        json2xml.setRootLocalName("unknown");
-        Assertions.assertThrows(SerializationException.class, () -> json2xml.serialize(json));
+        Json2XmlSerializer unknown = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.withRootLocalName("unknown", namespaces));
+        Assertions.assertThrows(SerializationException.class, () -> unknown.serialize(json));
     }
 
     @Test
     public void jpjournal() throws Exception {
-        test(getResource("/xml/jportal_jpjournal_00000109.xml"), new XmlName("mycoreobject", XmlNamespace.EMPTY),
+        test(getResource("/xml/jportal_jpjournal_00000109.xml"), new XmlName("mycoreobject", Namespace.NO_NAMESPACE),
             List.of(XSI_NS, XLINK_NS), true, XsAnyNamespaceStrategy.USE_EMPTY);
     }
 
     @Test
     public void openagrar() throws Exception {
         // xs:any content of mods:accessCondition is in a foreign namespace (cmd), which OMIT can't restore
-        test(getResource("/xml/openagrar_mods_00084602.xml"), new XmlName("mycoreobject", XmlNamespace.EMPTY),
+        test(getResource("/xml/openagrar_mods_00084602.xml"), new XmlName("mycoreobject", Namespace.NO_NAMESPACE),
             List.of(XSI_NS, XLINK_NS, MODS_NS, CMD_NS), true, null);
     }
 
     @Test
     public void bibthk() throws Exception {
-        test(getResource("/xml/bibthk_mods_00005057.xml"), new XmlName("mycoreobject", XmlNamespace.EMPTY),
+        test(getResource("/xml/bibthk_mods_00005057.xml"), new XmlName("mycoreobject", Namespace.NO_NAMESPACE),
             List.of(XSI_NS, XLINK_NS, MODS_NS), true, XsAnyNamespaceStrategy.USE_EMPTY);
     }
 
@@ -172,10 +174,9 @@ public class SerializerIntegrationTest {
      * @param omitXsAnyNamespaces the strategy which restores the namespaces of xs:any content when namespace
      *                            declarations are omitted, or {@code null} if no strategy can (foreign namespaces)
      */
-    private void test(URL resource, XmlName rootName, List<XmlNamespace> namespaces, boolean orderRetained,
+    private void test(URL resource, XmlName rootName, List<Namespace> namespaces, boolean orderRetained,
         XsAnyNamespaceStrategy omitXsAnyNamespaces) throws Exception {
-        XmlParser parser = new XmlSaxParser();
-        XmlDocument xmlDocument = parser.parse(resource);
+        Document xmlDocument = new SAXBuilder().build(resource);
 
         String schemaLocation = XsdUtil.getXsdSchemaLocation(xmlDocument);
         Xsd xsd = XsdUtil.getXsdFromCatalog(schemaLocation);
@@ -235,10 +236,10 @@ public class SerializerIntegrationTest {
         }
     }
 
-    private void test(XmlDocument xmlDocument, Xsd xsd, XmlName rootName, List<XmlNamespace> namespaces,
+    private void test(Document xmlDocument, Xsd xsd, XmlName rootName, List<Namespace> namespaces,
         boolean orderRetained, SerializerSettings settings) {
         ObjectNode serializedJson = null;
-        XmlDocument serializedDocument = null;
+        Document serializedDocument = null;
         try {
             serializedJson = new Xml2JsonSerializer(xsd, settings).serialize(xmlDocument);
             serializedDocument = toXml(xsd, rootName, namespaces, settings, serializedJson);
@@ -249,7 +250,7 @@ public class SerializerIntegrationTest {
                 .setIgnoreAdditionalNamespaces(true)
                 .setIgnoreElementPrefix(settings.elementPrefixHandling().equals(PrefixHandling.OMIT_IF_NO_CONFLICT));
             XmlEqualityChecker.EqualityResult equalityResult
-                = equalityChecker.equalsWithResult(xmlDocument.getRoot(), serializedDocument.getRoot());
+                = equalityChecker.equalsWithResult(xmlDocument.getRootElement(), serializedDocument.getRootElement());
             if (!equalityResult.isEqual()) {
                 System.out.println(settings);
                 System.out.println(equalityResult.getDifference());
@@ -268,36 +269,37 @@ public class SerializerIntegrationTest {
      * {@link FixedAttributeHandling#OMIT_FULLY} they are dropped. In both cases the xml differs from the original
      * only by fixed attributes, so its json has to be equal to the json of the original.
      */
-    private void testFixedAttributes(XmlDocument xmlDocument, Xsd xsd, XmlName rootName,
-        List<XmlNamespace> namespaces, SerializerSettings settings) throws Exception {
+    private void testFixedAttributes(Document xmlDocument, Xsd xsd, XmlName rootName,
+        List<Namespace> namespaces, SerializerSettings settings) throws Exception {
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xmlDocument);
-        XmlDocument serializedDocument = toXml(xsd, rootName, namespaces, settings, json);
-        assertAttributesHaveValues(serializedDocument.getRoot());
+        Document serializedDocument = toXml(xsd, rootName, namespaces, settings, json);
+        assertAttributesHaveValues(serializedDocument.getRootElement());
         ObjectNode roundTripJson = new Xml2JsonSerializer(xsd, settings).serialize(serializedDocument);
         Assertions.assertEquals(json, roundTripJson, settings.fixedAttributeHandling().toString());
     }
 
-    private static void assertAttributesHaveValues(XmlElement element) {
+    private static void assertAttributesHaveValues(Element element) {
         element.getAttributes().forEach(attribute -> Assertions.assertNotNull(attribute.getValue(),
             () -> "attribute without value: " + attribute.getQualifiedName() + " in " + element.getName()));
-        element.getElements().forEach(SerializerIntegrationTest::assertAttributesHaveValues);
+        element.getChildren().forEach(SerializerIntegrationTest::assertAttributesHaveValues);
     }
 
-    private static XmlDocument toXml(Xsd xsd, XmlName rootName, List<XmlNamespace> namespaces,
+    private static Document toXml(Xsd xsd, XmlName rootName, List<Namespace> namespaces,
         SerializerSettings settings, ObjectNode json) throws SerializationException {
-        Json2XmlSerializer jsonSerializer = new Json2XmlSerializer(xsd, settings);
-        jsonSerializer.setRootName(rootName);
-        jsonSerializer.setNamespaces(namespaces);
+        Json2XmlSerializer.Options options = rootName == null
+            ? Json2XmlSerializer.Options.inferRoot(namespaces)
+            : Json2XmlSerializer.Options.withRootName(rootName, namespaces);
+        Json2XmlSerializer jsonSerializer = new Json2XmlSerializer(xsd, settings, options);
         return jsonSerializer.serialize(json);
     }
 
-    private static void print(XmlDocument xmlDocument, ObjectNode serializedJson, XmlDocument serializedDocument) {
+    private static void print(Document xmlDocument, ObjectNode serializedJson, Document serializedDocument) {
         System.out.println("\n===== Original XML =====");
-        System.out.println(xmlDocument.toXml(true));
+        System.out.println(new XMLOutputter(Format.getPrettyFormat()).outputString(xmlDocument));
         System.out.println("\n===== Serialized JSON =====");
         System.out.println(serializedJson != null ? serializedJson.toPrettyString() : "json is null");
         System.out.println("\n===== Serialized XML from JSON =====");
-        System.out.println(serializedDocument != null ? serializedDocument.toXml(true) : "xml is null");
+        System.out.println(serializedDocument != null ? new XMLOutputter(Format.getPrettyFormat()).outputString(serializedDocument) : "xml is null");
     }
 
 }

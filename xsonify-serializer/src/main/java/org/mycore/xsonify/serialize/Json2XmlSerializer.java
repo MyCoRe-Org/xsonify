@@ -1,10 +1,11 @@
 package org.mycore.xsonify.serialize;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,21 +15,25 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.jdom2.Content;
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
+import org.jdom2.Text;
+import org.jdom2.filter.Filters;
 import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 import org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStrategy;
-import org.mycore.xsonify.xml.XmlContent;
-import org.mycore.xsonify.xml.XmlDocument;
-import org.mycore.xsonify.xml.XmlElement;
+import org.mycore.xsonify.xml.XmlContents;
 import org.mycore.xsonify.xml.XmlException;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlName;
-import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlNamespaceDeclarationAncestorStrategy;
 import org.mycore.xsonify.xml.XmlNamespaceDeclarationRootStrategy;
 import org.mycore.xsonify.xml.XmlNamespaceDeclarationStrategy;
+import org.mycore.xsonify.xml.XmlNamespaces;
 import org.mycore.xsonify.xml.XmlQualifiedName;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
@@ -39,154 +44,92 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * A serializer that converts JSON objects into XML documents based on the
- * provided {@link SerializerSettings} configuration and {@link SerializerStyle}.
- *
- * <p>To use, create an instance of {@code Json2XmlSerializer} with an {@link Xsd} schema,
- * configure the desired settings, and call {@link #serialize(ObjectNode)} to perform
- * the conversion.</p>
- *
- * <p>Example usage:</p>
- * <pre>{@code
- * Json2XmlSerializer serializer = new Json2XmlSerializer(xsd);
- * XmlDocument xmlDoc = serializer.serialize(jsonObject);
- * }</pre>
+ * Converts JSON objects to JDOM documents using an XML schema.
+ * When {@link SerializerSettings#omitRootElement()} is enabled, supply the root through {@link Options}.
+ * Instances can be shared across threads.
  */
-public class Json2XmlSerializer extends SerializerBase {
+public final class Json2XmlSerializer extends SerializerBase {
 
-    private XmlName rootName;
+    private final Options options;
 
-    private String rootLocalName;
+    /** Creates a serializer with the default settings and style. */
+    public Json2XmlSerializer(Xsd xsd, Options options) {
+        this(xsd, new SerializerSettings(), options);
+    }
 
-    private final Map<String, XmlNamespace> defaultNamespaceMap;
-
-    /**
-     * Constructs a {@code Json2XmlSerializer} with default settings and style.
-     *
-     * @param xsd the XML schema definition used for validating the JSON structure.
-     * @throws SerializationException if initialization fails due to schema configuration issues.
-     */
-    public Json2XmlSerializer(Xsd xsd) throws SerializationException {
-        this(xsd, new SerializerSettings());
+    /** Creates a serializer with the given settings and the default style. */
+    public Json2XmlSerializer(Xsd xsd, SerializerSettings settings, Options options) {
+        this(xsd, settings, new SerializerStyle(), options);
     }
 
     /**
-     * Constructs a {@code Json2XmlSerializer} with specific settings and default style.
-     *
-     * @param xsd      the XML schema definition used for validating the JSON structure.
-     * @param settings the serialization settings to control JSON-to-XML conversion.
-     * @throws SerializationException if initialization fails due to schema or settings issues.
+     * Creates a serializer with the given schema, settings, style, and XML output options.
      */
-    public Json2XmlSerializer(Xsd xsd, SerializerSettings settings) throws SerializationException {
-        this(xsd, settings, new SerializerStyle());
-    }
-
-    /**
-     * Constructs a {@code Json2XmlSerializer} with specific settings and style configuration.
-     *
-     * @param xsd      the XML schema definition used for validating the JSON structure.
-     * @param settings the serialization settings to control JSON-to-XML conversion.
-     * @param style    the style configuration for customizing XML output.
-     * @throws SerializationException if initialization fails due to schema, settings, or style issues.
-     */
-    public Json2XmlSerializer(Xsd xsd, SerializerSettings settings, SerializerStyle style)
-        throws SerializationException {
+    public Json2XmlSerializer(Xsd xsd, SerializerSettings settings, SerializerStyle style, Options options) {
         super(xsd, settings, style);
-        this.rootName = null;
-        this.rootLocalName = null;
-        this.defaultNamespaceMap = new LinkedHashMap<>();
+        this.options = Objects.requireNonNull(options);
     }
 
     /**
-     * Sets the root XML element's name. This overrides any name derived from the JSON structure. This is required if
-     * the root name cannot be determined by the XSD structure.
-     *
-     * @param rootName the root XML element name to set.
+     * Selects how to determine the root element and supplies default namespace mappings.
+     * Namespaces are copied in list order. If a prefix is supplied more than once, its last binding wins.
      */
-    public void setRootName(XmlName rootName) {
-        this.rootName = rootName;
-        this.rootLocalName = null;
-    }
+    public static final class Options {
 
-    /**
-     * Sets the local name of the root XML element. Its namespace is the one of the global element declaration with
-     * this local name, so the caller doesn't need to know it. Like {@link #setRootName(XmlName)}, this overrides any
-     * name derived from the JSON structure.
-     *
-     * @param rootLocalName the local name of the root XML element, e.g. {@code mods}
-     */
-    public void setRootLocalName(String rootLocalName) {
-        this.rootLocalName = rootLocalName;
-        this.rootName = null;
-    }
+        private final XmlName rootName;
 
-    /**
-     * Retrieves the local name of the root XML element set by {@link #setRootLocalName(String)}.
-     *
-     * @return the local name, or {@code null} if not set.
-     */
-    public String getRootLocalName() {
-        return rootLocalName;
-    }
+        private final String rootLocalName;
 
-    /**
-     * Retrieves the root XML element's name.
-     *
-     * @return the root XML element's {@link XmlName}, or {@code null} if not set.
-     */
-    public XmlName getRootName() {
-        return rootName;
-    }
+        private final Map<String, Namespace> namespaces;
 
-    /**
-     * Returns the current namespace mappings, where each prefix is associated with a namespace URI.
-     *
-     * @return a map of namespace prefixes to {@link XmlNamespace} objects.
-     */
-    public Map<String, XmlNamespace> getDefaultNamespaceMap() {
-        return defaultNamespaceMap;
-    }
+        private Options(XmlName rootName, String rootLocalName, List<Namespace> namespaces) {
+            this.rootName = rootName;
+            this.rootLocalName = rootLocalName;
+            Map<String, Namespace> byPrefix = new LinkedHashMap<>();
+            namespaces.forEach(namespace -> byPrefix.put(namespace.getPrefix(), namespace));
+            this.namespaces = Collections.unmodifiableMap(byPrefix);
+        }
 
-    /**
-     * Sets the namespaces for the serializer using a list of {@link XmlNamespace} objects.
-     * This method clears any existing namespaces before adding the new list.
-     *
-     * @param namespaces a list of {@link XmlNamespace} objects to be used in serialization.
-     * @return the current {@code Json2XmlSerializer} instance, for chaining.
-     */
-    public Json2XmlSerializer setNamespaces(List<XmlNamespace> namespaces) {
-        this.defaultNamespaceMap.clear();
-        namespaces.forEach(namespace -> this.defaultNamespaceMap.put(namespace.prefix(), namespace));
-        return this;
-    }
+        /** Reads the root name from the JSON wrapper. */
+        public static Options inferRoot(List<Namespace> namespaces) {
+            return new Options(null, null, namespaces);
+        }
 
-    /**
-     * Adds a single namespace to the serializer.
-     *
-     * @param namespace the {@link XmlNamespace} to add.
-     * @return the current {@code Json2XmlSerializer} instance, for chaining.
-     */
-    public Json2XmlSerializer addNamespace(XmlNamespace namespace) {
-        this.defaultNamespaceMap.put(namespace.prefix(), namespace);
-        return this;
+        /** Uses the supplied root name, including its namespace. */
+        public static Options withRootName(XmlName rootName, List<Namespace> namespaces) {
+            return new Options(Objects.requireNonNull(rootName), null, namespaces);
+        }
+
+        /** Resolves the supplied local root name against the schema and namespace mappings. */
+        public static Options withRootLocalName(String localName, List<Namespace> namespaces) {
+            return new Options(null, Objects.requireNonNull(localName), namespaces);
+        }
     }
 
     /**
      * Serializes a JSON object into an XML document based on the current settings, style and schema.
      *
      * @param jsonObject the JSON object to be serialized into XML.
-     * @return an {@link XmlDocument} representing the XML structure.
-     * @throws SerializationException if an error occurs during serialization, such as schema mismatches.
+     * @return a {@link Document} representing the XML structure.
+     * @throws SerializationException if an error occurs during serialization, such as schema mismatches, or if the
+     *                                json can't be represented as XML (e.g. a prefix bound to two namespaces on one
+     *                                element)
      */
-    public XmlDocument serialize(ObjectNode jsonObject) throws SerializationException {
-        XmlDocument xmlDocument = createXmlDocument(jsonObject);
-        optimizeNamespaceDeclaration(xmlDocument);
-        return xmlDocument;
+    public Document serialize(ObjectNode jsonObject) throws SerializationException {
+        try {
+            Document document = createXmlDocument(jsonObject);
+            optimizeNamespaceDeclaration(document);
+            return document;
+        } catch (IllegalArgumentException invalidXml) {
+            // JDOM: IllegalAddException, IllegalNameException, IllegalDataException
+            throw new SerializationException("Unable to create xml: " + invalidXml.getMessage(), invalidXml);
+        }
     }
 
-    private XmlDocument createXmlDocument(ObjectNode json) throws SerializationException {
-        ObjectNode jsonValue = getRootValue(json);
-        XmlName xmlName = getRootName();
+    private Document createXmlDocument(ObjectNode json) throws SerializationException {
+        Map.Entry<String, JsonNode> wrapper = settings().omitRootElement() ? null : getRootEntry(json);
+        ObjectNode jsonValue = wrapper == null ? json : (ObjectNode) wrapper.getValue();
+        XmlName xmlName = options.rootName;
         SerializationNode jsonNode;
         XsdElementDeclaration xsdElement;
         SerializationContext context;
@@ -198,7 +141,14 @@ public class Json2XmlSerializer extends SerializerBase {
             }
             context = new SerializationContext(null, xsdElement, jsonNode);
         } else {
-            String jsonKey = rootLocalName != null ? rootLocalName : getRootName(json);
+            String jsonKey = options.rootLocalName;
+            if (jsonKey == null) {
+                if (wrapper == null) {
+                    throw new SerializationException("Cannot determine the XML root name. Configure a root name or "
+                        + "provide JSON with a root wrapper and set omitRootElement to false.");
+                }
+                jsonKey = wrapper.getKey();
+            }
             jsonNode = toJsonNode(jsonKey, jsonValue);
             String localName = XmlQualifiedName.of(jsonKey).localName();
             List<XsdElementDeclaration> candidates = xsd().getGlobalElementDeclarations(localName);
@@ -208,7 +158,7 @@ public class Json2XmlSerializer extends SerializerBase {
             xsdElement = getXsdElement(jsonNode, null, candidates);
             if (xsdElement == null) {
                 throw new SerializationException("Root node '" + jsonKey + "' is declared in more than one "
-                    + "namespace. Use setRootName() with the namespace.");
+                    + "namespace. Configure an explicit root name with its namespace.");
             }
             context = new SerializationContext(null, xsdElement, jsonNode);
             xmlName = getName(context);
@@ -216,17 +166,16 @@ public class Json2XmlSerializer extends SerializerBase {
         return createXmlDocument(xmlName, context);
     }
 
-    private XmlDocument createXmlDocument(XmlName rootName, SerializationContext context)
+    private Document createXmlDocument(XmlName rootName, SerializationContext context)
         throws SerializationException {
-        XmlDocument xmlDocument = new XmlDocument();
-        XmlElement rootElement = new XmlElement(rootName, xmlDocument);
+        Element rootElement = new Element(rootName.local(), rootName.namespace());
+        Document document = new Document(rootElement);
         context.setElement(rootElement);
-        xmlDocument.setRoot(rootElement);
         handleObject(context);
-        return xmlDocument;
+        return document;
     }
 
-    private void optimizeNamespaceDeclaration(XmlDocument xmlDocument) throws SerializationException {
+    private void optimizeNamespaceDeclaration(Document document) throws SerializationException {
         NamespaceDeclaration namespaceDeclaration = settings().namespaceDeclaration();
         if (NamespaceDeclaration.ADD.equals(namespaceDeclaration)) {
             // no need to optimize, namespace information comes from the json source, and we will keep it that way
@@ -242,7 +191,7 @@ public class Json2XmlSerializer extends SerializerBase {
             = AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT.equals(strategySetting)
                 ? new XmlNamespaceDeclarationRootStrategy() : new XmlNamespaceDeclarationAncestorStrategy();
         try {
-            strategy.apply(xmlDocument);
+            strategy.apply(document);
         } catch (XmlException e) {
             throw new SerializationException("Unable to apply namespace declaration strategy to xml document", e);
         }
@@ -269,7 +218,7 @@ public class Json2XmlSerializer extends SerializerBase {
         XsdElementDeclaration xsdNode = getXsdElement(jsonKey, serializationNode, parentContext);
         SerializationContext context = new SerializationContext(parentContext, xsdNode, serializationNode);
         XmlName name = getName(context);
-        context.setElement(new XmlElement(name, parentContext.getDocument()));
+        context.setElement(new Element(name.local(), name.namespace()));
         parentContext.children().add(context);
         handleObject(context);
     }
@@ -283,14 +232,14 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private void serializeMixedContent(JsonNode mixedContent, SerializationContext parentContext)
         throws SerializationException {
-        XmlElement parentElement = parentContext.element();
+        Element parentElement = parentContext.element();
         if (mixedContent.isValueNode()) {
             String contentAsString = mixedContent.asText();
             try {
-                List<XmlContent> xmlContentList = XmlElement.decodeContent(contentAsString, StandardCharsets.UTF_8,
-                    parentElement.getNamespacesInScope().values());
-                xmlContentList.forEach(parentElement::add);
-            } catch (Exception exc) {
+                List<Content> contentList
+                    = XmlContents.decodeContent(contentAsString, parentElement.getNamespacesInScope());
+                parentElement.addContent(contentList);
+            } catch (XmlException exc) {
                 throw new SerializationException("Unable to serialize mixed content: " + contentAsString, exc);
             }
         } else if (mixedContent.isArray()) {
@@ -302,10 +251,10 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private void serializeMixedContent(ArrayNode mixedContentArray, SerializationContext parentContext)
         throws SerializationException {
-        XmlElement parentElement = parentContext.element();
+        Element parentElement = parentContext.element();
         for (JsonNode mixedContent : mixedContentArray) {
             if (mixedContent.isValueNode()) {
-                parentElement.addText(mixedContent.asText());
+                parentElement.addContent(new Text(mixedContent.asText()));
             } else if (mixedContent.isObject()) {
                 serializeMixedContent((ObjectNode) mixedContent, parentContext);
             }
@@ -322,8 +271,8 @@ public class Json2XmlSerializer extends SerializerBase {
         SerializationNode serializationNode = new SerializationNode(jsonKey);
         for (Map.Entry<String, JsonNode> entry : jsonObject.properties()) {
             if (entry.getKey().startsWith(style().xmlnsPrefix())) {
-                XmlNamespace namespace = getNamespace(entry.getKey(), entry.getValue());
-                serializationNode.namespaces.put(namespace.prefix(), namespace);
+                Namespace namespace = getNamespace(entry.getKey(), entry.getValue());
+                serializationNode.namespaces.put(namespace.getPrefix(), namespace);
             } else if (entry.getKey().startsWith(style().attributePrefix())) {
                 String attributeName = entry.getKey().substring(style().attributePrefix().length());
                 serializationNode.attributes.put(attributeName, entry.getValue().asText());
@@ -348,9 +297,9 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private void handleObject(SerializationContext context) throws SerializationException {
         // add element to parent
-        XmlElement parentElement = context.getParentElement();
+        Element parentElement = context.getParentElement();
         if (parentElement != null) {
-            parentElement.addElement(context.element);
+            parentElement.addContent(context.element);
         }
 
         // namespaces & attributes & text
@@ -370,17 +319,21 @@ public class Json2XmlSerializer extends SerializerBase {
     }
 
     private void handleAdditionalNamespaces(SerializationContext context) {
-        XmlElement element = context.element();
-        String currentNamespacePrefix = element.getNamespace().prefix();
-        String currentNamespaceUri = element.getNamespace().uri();
+        Element element = context.element();
+        String currentNamespacePrefix = element.getNamespacePrefix();
+        String currentNamespaceUri = element.getNamespaceURI();
         context.jsonNode().getNamespaces().forEach((prefix, namespace) -> {
             if (prefix.equals(currentNamespacePrefix)) {
                 return;
             }
-            if (prefix.isEmpty() && namespace.uri().equals(currentNamespaceUri)) {
+            if (prefix.isEmpty() && namespace.getURI().equals(currentNamespaceUri)) {
                 return;
             }
-            element.setAdditionalNamespace(namespace);
+            // An explicit xmlns="" resets the inherited default namespace.
+            if (!prefix.isEmpty() && XmlNamespaces.isDefaultNamespace(namespace)) {
+                return;
+            }
+            element.addNamespaceDeclaration(namespace);
         });
     }
 
@@ -408,13 +361,13 @@ public class Json2XmlSerializer extends SerializerBase {
 
     private void handleAttribute(SerializationContext context, String attributeName, String attributeValue)
         throws SerializationException {
-        XmlElement element = context.element();
+        Element element = context.element();
         // handle attributes with prefix
         if (attributeName.contains(":")) {
             String[] split = attributeName.split(":");
             String prefix = split[0];
             String localName = split[1];
-            XmlNamespace namespace = getNamespace(context, prefix, localName);
+            Namespace namespace = getNamespace(context, prefix, localName);
             if (namespace == null) {
                 throw new SerializationException(
                     "Undeclared attribute '" + prefix + "' namespace prefix found. Please add" +
@@ -425,7 +378,7 @@ public class Json2XmlSerializer extends SerializerBase {
         }
         // handle xs:any attributes
         if (context.xsdElement() == null) {
-            element.setAttribute(attributeName, attributeValue, XmlNamespace.EMPTY);
+            element.setAttribute(attributeName, attributeValue, Namespace.NO_NAMESPACE);
             return;
         }
         XsdAttributeDeclaration attributeNode = getAttributeNode(context, attributeName);
@@ -440,28 +393,28 @@ public class Json2XmlSerializer extends SerializerBase {
      * @param context   the context of the element of the attribute
      * @return the namespace of the attribute
      */
-    private XmlNamespace getAttributeNamespace(XsdAttributeDeclaration attribute, SerializationContext context) {
+    private Namespace getAttributeNamespace(XsdAttributeDeclaration attribute, SerializationContext context) {
         String uri = attribute.getUri();
         // an unqualified attribute has no namespace
         if (uri == null || uri.isEmpty()) {
-            return XmlNamespace.EMPTY;
+            return Namespace.NO_NAMESPACE;
         }
-        if (XmlNamespace.XML.uri().equals(uri)) {
-            return XmlNamespace.XML;
+        if (Namespace.XML_NAMESPACE.getURI().equals(uri)) {
+            return Namespace.XML_NAMESPACE;
         }
-        Map<String, XmlNamespace> namespacesInScope = context.element().getNamespacesInScope();
+        Map<String, Namespace> namespacesInScope = XmlNamespaces.getNamespacesInScope(context.element());
         // a prefix in scope first, then the namespace map, then the schema (expensive, so only if needed)
-        List<Supplier<Stream<XmlNamespace>>> sources = List.of(
+        List<Supplier<Stream<Namespace>>> sources = List.of(
             () -> namespacesInScope.values().stream(),
-            () -> defaultNamespaceMap.values().stream(),
+            () -> options.namespaces.values().stream(),
             () -> xsd().collectNamespaces().values().stream().flatMap(Set::stream));
-        for (Supplier<Stream<XmlNamespace>> source : sources) {
-            XmlNamespace namespace = source.get()
-                .filter(candidate -> uri.equals(candidate.uri()) && !candidate.prefix().isEmpty())
+        for (Supplier<Stream<Namespace>> source : sources) {
+            Namespace namespace = source.get()
+                .filter(candidate -> uri.equals(candidate.getURI()) && !candidate.getPrefix().isEmpty())
                 // the prefix must not be bound to another namespace already
                 .filter(candidate -> {
-                    XmlNamespace inScope = namespacesInScope.get(candidate.prefix());
-                    return inScope == null || uri.equals(inScope.uri());
+                    Namespace inScope = namespacesInScope.get(candidate.getPrefix());
+                    return inScope == null || uri.equals(inScope.getURI());
                 })
                 .findFirst()
                 .orElse(null);
@@ -474,7 +427,7 @@ public class Json2XmlSerializer extends SerializerBase {
         while (namespacesInScope.containsKey("ns" + i)) {
             i++;
         }
-        return new XmlNamespace("ns" + i, uri);
+        return Namespace.getNamespace("ns" + i, uri);
     }
 
     /**
@@ -483,8 +436,8 @@ public class Json2XmlSerializer extends SerializerBase {
      */
     private XsdAttributeDeclaration getAttributeNode(SerializationContext context, String attributeName)
         throws SerializationException {
-        XmlElement element = context.element();
-        String elementNamespaceUri = element.getNamespace().uri();
+        Element element = context.element();
+        String elementNamespaceUri = element.getNamespaceURI();
         // get xsd attribute nodes -> in best case there should be only one
         List<XsdAttributeDeclaration> attributeNodes = context.xsdElement().getAttributes().stream()
             .filter(attributeNode -> attributeNode.getLocalName().equals(attributeName))
@@ -501,19 +454,20 @@ public class Json2XmlSerializer extends SerializerBase {
         if (attributeNodes.size() > 1) {
             throw new SerializationException(
                 "Multiple XSD attribute definitions found for '" + attributeName + "' in '" +
-                    element.getName() + "'. Unable to determine which one to choose: " + attributeNodes.stream()
+                    element.getQualifiedName() + "'. Unable to determine which one to choose: " + attributeNodes.stream()
                         .map(XsdAttributeDeclaration::getName)
                         .map(XmlExpandedName::toString)
                         .collect(Collectors.joining(",")));
         }
         if (attributeNodes.isEmpty()) {
-            throw new SerializationException("Invalid '" + attributeName + "' attribute found in " + element.getName());
+            throw new SerializationException(
+                "Invalid '" + attributeName + "' attribute found in " + element.getQualifiedName());
         }
         return attributeNodes.getFirst();
     }
 
     private void handleText(SerializationContext context) {
-        XmlElement element = context.element();
+        Element element = context.element();
         SerializationNode serializationNode = context.jsonNode();
         // an empty text ("" in json, e.g. for <a/> with PlainTextHandling.SIMPLIFY_IF_POSSIBLE) adds no text node
         if (serializationNode.getText() != null && !serializationNode.getText().isEmpty()) {
@@ -567,83 +521,63 @@ public class Json2XmlSerializer extends SerializerBase {
     private static void sortChildren(SerializationContext context, List<SerializationContext> sorted) {
         context.children().clear();
         context.children().addAll(sorted);
-        context.element().sort(sorted.stream().map(SerializationContext::element).toList());
+        Map<Element, Integer> positions = new IdentityHashMap<>();
+        sorted.forEach(child -> positions.put(child.element(), positions.size()));
+        context.element().sortContent(Filters.element(), Comparator.comparing(positions::get));
     }
 
     /**
-     * Searches the namespace map and the context for a namespace based on the given uri.
-     * TODO: be aware that this uses getInheritedNamespaces() if xmlElement. If switched to retain order of elements
-     *  using the context nodes, this will not work! Have to go through the context instead of the elements.
+     * Searches the namespace map and the namespaces in scope of the parent element for a namespace with the given
+     * uri. The elements are added to their parents while the document is built, so the scope is complete.
      *
      * @param context current context
      * @param uri     uri of the namespace
      * @return namespace or null
      */
-    private XmlNamespace getNamespaceForUri(String uri, SerializationContext context) {
+    private Namespace getNamespaceForUri(String uri, SerializationContext context) {
         if (uri == null || uri.isEmpty()) {
-            return XmlNamespace.EMPTY;
+            return Namespace.NO_NAMESPACE;
         }
         // check preset
-        XmlNamespace namespace = getDefaultNamespaceMap().values().stream()
-            .filter(xmlNamespace -> xmlNamespace.uri().equals(uri))
+        Namespace namespace = options.namespaces.values().stream()
+            .filter(candidate -> candidate.getURI().equals(uri))
             .findFirst()
             .orElse(null);
         if (namespace != null) {
             return namespace;
         }
         // check parent elements with same uri
-        XmlElement parentElement = context.getParentElement();
+        Element parentElement = context.getParentElement();
         if (parentElement != null) {
-            namespace = parentElement.getNamespacesInScope().values().stream()
-                .filter(ns -> uri.equals(ns.uri()))
+            namespace = XmlNamespaces.getNamespacesInScope(parentElement).values().stream()
+                .filter(ns -> uri.equals(ns.getURI()))
                 .findFirst()
                 .orElse(null);
             if (namespace != null) {
                 return namespace;
             }
         }
-        return new XmlNamespace(XmlNamespace.EMPTY.prefix(), uri);
+        return Namespace.getNamespace(uri);
     }
 
-    /**
-     * Gets the root name for the given json object.
-     * <ul>
-     *     <li>if omitRootElement() is set to false, the first entry is taken as root</li>
-     * </ul>
-     *
-     * @param rootJson the json root object
-     * @return the name of the root
-     * @throws SerializationException if neither the root name is set manually, nor omitRootElement is set to false
-     */
-    public String getRootName(ObjectNode rootJson) throws SerializationException {
-        // root name is not determinable
-        if (settings().omitRootElement()) {
-            throw new SerializationException("Cannot determine xml root name. Either use 'setRootName()' manually, " +
-                "or provide a json where the settings 'omitRootElement()' is set to false.");
-        }
-        // root name is defined in the first json object of the given root json
-        Set<Map.Entry<String, JsonNode>> entries = rootJson.properties();
+    private static Map.Entry<String, JsonNode> getRootEntry(ObjectNode json) throws SerializationException {
+        Set<Map.Entry<String, JsonNode>> entries = json.properties();
         if (entries.isEmpty()) {
-            throw new SerializationException(rootJson + " doesn't have a root node");
+            throw new SerializationException(json + " doesn't have a root node");
         }
-        Map.Entry<String, JsonNode> rootEntry = entries.iterator().next();
-        JsonNode rootElement = rootEntry.getValue();
-        if (!rootElement.isObject()) {
-            throw new SerializationException("root '" + rootEntry.getKey() +
-                "' should be an object {} but is " + rootElement);
+        Map.Entry<String, JsonNode> root = entries.iterator().next();
+        if (!root.getValue().isObject()) {
+            throw new SerializationException("root '" + root.getKey() + "' should be an object {} but is "
+                + root.getValue());
         }
-        return rootEntry.getKey();
+        return root;
     }
 
     private XmlName getName(SerializationContext context) throws SerializationException {
         Objects.requireNonNull(context);
-        XmlNamespace namespace = getNamespace(context);
+        Namespace namespace = getNamespace(context);
         XmlQualifiedName serializedName = context.serializationNode.getName();
-        return new XmlName(serializedName.localName(), namespace != null ? namespace : XmlNamespace.EMPTY);
-    }
-
-    private ObjectNode getRootValue(ObjectNode json) {
-        return settings().omitRootElement() ? json : (ObjectNode) json.iterator().next();
+        return new XmlName(serializedName.localName(), namespace != null ? namespace : Namespace.NO_NAMESPACE);
     }
 
     private XsdElementDeclaration getXsdElement(String jsonKey, SerializationNode serializationNode,
@@ -688,27 +622,27 @@ public class Json2XmlSerializer extends SerializerBase {
             return candidates.stream().allMatch(first::hasSameType) ? first : null;
         }
         String prefix = serializationNode.getName().prefix();
-        XmlNamespace namespace = getNamespaceForPrefix(prefix, serializationNode, parentContext);
+        Namespace namespace = getNamespaceForPrefix(prefix, serializationNode, parentContext);
         if (namespace == null) {
             namespace = getNamespaceFromXsd(prefix);
         }
         if (namespace != null) {
-            XmlNamespace finalNamespace = namespace;
+            Namespace finalNamespace = namespace;
             return candidates.stream()
-                .filter(xsdNode -> xsdNode.getUri().equals(finalNamespace.uri()))
+                .filter(xsdNode -> xsdNode.getUri().equals(finalNamespace.getURI()))
                 .findFirst()
                 .orElse(null);
         }
         return null;
     }
 
-    private XmlNamespace getNamespace(SerializationContext context) throws SerializationException {
+    private Namespace getNamespace(SerializationContext context) throws SerializationException {
         // XS:ANY
         if (context.isChildOfXsAny()) {
             return getNamespaceForXsAny(context);
         }
         // URI
-        String uri = XmlNamespace.EMPTY.uri();
+        String uri = Namespace.NO_NAMESPACE.getURI();
         if (context.xsdElement != null) {
             uri = context.xsdElement.getUri();
         }
@@ -717,20 +651,20 @@ public class Json2XmlSerializer extends SerializerBase {
         boolean prefixesRetained = settings().elementPrefixHandling().equals(PrefixHandling.RETAIN_ORIGINAL);
         if (prefixesRetained) {
             String prefix = serializedName.prefix();
-            return new XmlNamespace(prefix, uri);
+            return Namespace.getNamespace(prefix, uri);
         }
         return getNamespaceForUri(uri, context);
     }
 
-    private XmlNamespace getNamespaceForXsAny(SerializationContext context) throws SerializationException {
+    private Namespace getNamespaceForXsAny(SerializationContext context) throws SerializationException {
         NamespaceDeclaration namespaceDeclaration = settings().namespaceDeclaration();
         // HANDLE OMITTED NAMESPACES
         if (NamespaceDeclaration.OMIT.equals(namespaceDeclaration)) {
             XsAnyNamespaceStrategy xsAnyNamespaceStrategy = settings().xsAnyNamespaceStrategy();
             if (XsAnyNamespaceStrategy.USE_EMPTY.equals(xsAnyNamespaceStrategy)) {
-                return XmlNamespace.EMPTY;
+                return Namespace.NO_NAMESPACE;
             } else {
-                XmlElement parentElement = context.getParentElement();
+                Element parentElement = context.getParentElement();
                 if (parentElement != null) {
                     return parentElement.getNamespace();
                 }
@@ -742,7 +676,7 @@ public class Json2XmlSerializer extends SerializerBase {
         // HANDLE AVAILABLE NAMESPACES
         // resolve the prefix like an xml parser does: own declaration first, then the namespaces in scope
         String prefix = context.jsonNode().getName().prefix();
-        XmlNamespace namespace = context.jsonNode().getNamespaces().get(prefix);
+        Namespace namespace = context.jsonNode().getNamespaces().get(prefix);
         if (namespace != null) {
             return namespace;
         }
@@ -750,27 +684,27 @@ public class Json2XmlSerializer extends SerializerBase {
         // inherited namespaces explicitly
         boolean xsAnyContentRoot = context.parentContext() == null || context.parentContext().xsdElement() != null;
         if (prefix.isEmpty() && xsAnyContentRoot) {
-            return XmlNamespace.EMPTY;
+            return Namespace.NO_NAMESPACE;
         }
-        XmlElement parentElement = context.getParentElement();
+        Element parentElement = context.getParentElement();
         if (parentElement != null) {
-            namespace = parentElement.getNamespacesInScope().get(prefix);
+            namespace = XmlNamespaces.getNamespacesInScope(parentElement).get(prefix);
             if (namespace != null) {
                 return namespace;
             }
         }
-        namespace = getDefaultNamespaceMap().get(prefix);
+        namespace = options.namespaces.get(prefix);
         if (namespace != null) {
             return namespace;
         }
         // empty, xml or xmlns prefix, null if the prefix is not declared
-        return XmlNamespace.getDefaultNamespace(prefix);
+        return XmlNamespaces.getDefaultNamespace(prefix);
     }
 
-    private XmlNamespace getNamespaceForPrefix(String prefix, SerializationNode serializationNode,
+    private Namespace getNamespaceForPrefix(String prefix, SerializationNode serializationNode,
         SerializationContext parentContext) {
         // namespace is set
-        XmlNamespace namespace = getDefaultNamespaceMap().get(prefix);
+        Namespace namespace = options.namespaces.get(prefix);
         if (namespace != null) {
             return namespace;
         }
@@ -782,27 +716,26 @@ public class Json2XmlSerializer extends SerializerBase {
             }
         }
         // check parent element
-        XmlElement parentElement = parentContext != null ? parentContext.element : null;
+        Element parentElement = parentContext != null ? parentContext.element : null;
         if (parentElement != null) {
-            namespace = parentElement.getNamespace(prefix);
-            return namespace;
+            return XmlNamespaces.resolve(parentElement, prefix);
         }
         return null;
     }
 
-    private XmlNamespace getNamespaceFromXsd(String prefix) {
-        Set<XmlNamespace> xmlNamespaces = xsd().collectNamespaces(prefix);
+    private Namespace getNamespaceFromXsd(String prefix) {
+        Set<Namespace> xmlNamespaces = xsd().collectNamespaces(prefix);
         if (xmlNamespaces != null && xmlNamespaces.size() == 1) {
             return xmlNamespaces.iterator().next();
         }
         return null;
     }
 
-    private XmlNamespace getNamespace(String jsonKey, JsonNode jsonNode) {
+    private Namespace getNamespace(String jsonKey, JsonNode jsonNode) {
         String prefix
             = style().xmlnsPrefix().equals(jsonKey) ? "" : jsonKey.substring(style().xmlnsPrefix().length() + 1);
         String uri = jsonNode.asText();
-        return new XmlNamespace(prefix, uri);
+        return Namespace.getNamespace(prefix, uri);
     }
 
     /**
@@ -813,21 +746,20 @@ public class Json2XmlSerializer extends SerializerBase {
      * @param localName the local name of the attribute
      * @return the namespace, or null if the prefix can't be resolved
      */
-    private XmlNamespace getNamespace(SerializationContext context, String prefix, String localName) {
+    private Namespace getNamespace(SerializationContext context, String prefix, String localName) {
         // check namespace of element
-        XmlElement element = context.element();
-        XmlNamespace namespace = element.getNamespace(prefix);
+        Namespace namespace = XmlNamespaces.resolve(context.element(), prefix);
         if (namespace != null) {
             return namespace;
         }
         // check predefined namespaces
-        namespace = defaultNamespaceMap.get(prefix);
+        namespace = options.namespaces.get(prefix);
         if (namespace != null) {
             return namespace;
         }
         // check xsd: the schema documents bind the prefix to the namespace of an attribute declaration with this
         // local name (they may bind it to other namespaces as well)
-        Set<XmlNamespace> schemaNamespaces = xsd().collectNamespaces(prefix);
+        Set<Namespace> schemaNamespaces = xsd().collectNamespaces(prefix);
         if (schemaNamespaces == null) {
             return null;
         }
@@ -838,11 +770,11 @@ public class Json2XmlSerializer extends SerializerBase {
         List<String> uris = context.xsdElement().getAttributes().stream()
             .filter(attribute -> attribute.getLocalName().equals(localName) && !attribute.getUri().isEmpty())
             .map(XsdAttributeDeclaration::getUri)
-            .filter(uri -> schemaNamespaces.stream().anyMatch(schemaNamespace -> schemaNamespace.uri().equals(uri)))
+            .filter(uri -> schemaNamespaces.stream().anyMatch(schemaNamespace -> schemaNamespace.getURI().equals(uri)))
             .distinct()
             .toList();
         if (uris.size() == 1) {
-            return new XmlNamespace(prefix, uris.get(0));
+            return Namespace.getNamespace(prefix, uris.getFirst());
         }
         // not declared (e.g. xs:anyAttribute): the prefix as the schema documents declare it, if it is unique
         return getNamespaceFromXsd(prefix);
@@ -854,7 +786,7 @@ public class Json2XmlSerializer extends SerializerBase {
         private final XsdElementDeclaration xsdElement;
         private final SerializationNode serializationNode;
         private final List<SerializationContext> children;
-        private XmlElement element;
+        private Element element;
 
         private SerializationContext(SerializationContext parentContext, XsdElementDeclaration xsdElement,
             SerializationNode serializationNode) {
@@ -864,15 +796,11 @@ public class Json2XmlSerializer extends SerializerBase {
             this.children = new ArrayList<>();
         }
 
-        public void setElement(XmlElement element) {
+        public void setElement(Element element) {
             this.element = element;
         }
 
-        public XmlDocument getDocument() {
-            return this.element != null ? element.getDocument() : null;
-        }
-
-        public XmlElement getParentElement() {
+        public Element getParentElement() {
             return parentContext != null ? parentContext.element() : null;
         }
 
@@ -885,7 +813,7 @@ public class Json2XmlSerializer extends SerializerBase {
             return parentContext;
         }
 
-        public XmlElement element() {
+        public Element element() {
             return element;
         }
 
@@ -926,7 +854,7 @@ public class Json2XmlSerializer extends SerializerBase {
         private Integer index;
         private List<String> order;
         private final Map<String, JsonNode> children;
-        private final Map<String, XmlNamespace> namespaces;
+        private final Map<String, Namespace> namespaces;
         private final Map<String, String> attributes;
 
         public SerializationNode(String name) {
@@ -948,7 +876,7 @@ public class Json2XmlSerializer extends SerializerBase {
             return children;
         }
 
-        public Map<String, XmlNamespace> getNamespaces() {
+        public Map<String, Namespace> getNamespaces() {
             return namespaces;
         }
 

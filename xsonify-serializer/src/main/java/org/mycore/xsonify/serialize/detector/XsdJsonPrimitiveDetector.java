@@ -1,18 +1,13 @@
 package org.mycore.xsonify.serialize.detector;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.jdom2.Namespace;
 import org.mycore.xsonify.xml.XmlExpandedName;
-import org.mycore.xsonify.xml.XmlNamespace;
-import org.mycore.xsonify.xml.XmlPath;
-import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdAmbiguousNodeException;
-import org.mycore.xsonify.xsd.XsdAnyException;
+import org.mycore.xsonify.xml.XmlNamespaces;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
-import org.mycore.xsonify.xsd.XsdNoSuchNodeException;
 import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition;
 
 /**
@@ -27,7 +22,7 @@ import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition;
  * members (string before number before boolean).
  * </p>
  */
-public class XsdJsonPrimitiveDetector implements XsdDetector<XsdJsonPrimitiveDetector.JsonPrimitive> {
+public final class XsdJsonPrimitiveDetector {
 
     /**
      * Enum representing the JSON primitive types: BOOLEAN, NUMBER, and STRING.
@@ -42,50 +37,19 @@ public class XsdJsonPrimitiveDetector implements XsdDetector<XsdJsonPrimitiveDet
 
     private static final String BOOLEAN = "boolean";
 
+    private static final String XML_URI = Namespace.XML_NAMESPACE.getURI();
+
     private static final Map<XmlExpandedName, JsonPrimitive> BUILT_IN_ATTRIBUTES = Map.of(
-        new XmlExpandedName("lang", XmlNamespace.XML.uri()), JsonPrimitive.STRING,
-        new XmlExpandedName("space", XmlNamespace.XML.uri()), JsonPrimitive.STRING,
-        new XmlExpandedName("base", XmlNamespace.XML.uri()), JsonPrimitive.STRING,
-        new XmlExpandedName("id", XmlNamespace.XML.uri()), JsonPrimitive.STRING,
-        new XmlExpandedName("type", XmlNamespace.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.STRING,
-        new XmlExpandedName("nil", XmlNamespace.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.BOOLEAN,
-        new XmlExpandedName("schemaLocation", XmlNamespace.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.STRING,
-        new XmlExpandedName("noNamespaceSchemaLocation", XmlNamespace.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.STRING);
+        new XmlExpandedName("lang", XML_URI), JsonPrimitive.STRING,
+        new XmlExpandedName("space", XML_URI), JsonPrimitive.STRING,
+        new XmlExpandedName("base", XML_URI), JsonPrimitive.STRING,
+        new XmlExpandedName("id", XML_URI), JsonPrimitive.STRING,
+        new XmlExpandedName("type", XmlNamespaces.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.STRING,
+        new XmlExpandedName("nil", XmlNamespaces.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.BOOLEAN,
+        new XmlExpandedName("schemaLocation", XmlNamespaces.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.STRING,
+        new XmlExpandedName("noNamespaceSchemaLocation", XmlNamespaces.XML_SCHEMA_INSTANCE_URI), JsonPrimitive.STRING);
 
-    private final Xsd xsd;
-
-    /**
-     * Constructs a new {@link XsdJsonPrimitiveDetector} based on the provided XSD.
-     *
-     * @param xsd The XSD used for detection.
-     */
-    public XsdJsonPrimitiveDetector(Xsd xsd) {
-        this.xsd = xsd;
-    }
-
-    @Override
-    public JsonPrimitive detect(XmlPath path) throws XsdDetectorException {
-        try {
-            // check for built-in attributes
-            XmlPath.Node lastNode = path.last();
-            if (lastNode.isAttribute()) {
-                JsonPrimitive builtInPrimitiveValue = BUILT_IN_ATTRIBUTES.get(lastNode.name().expandedName());
-                if (builtInPrimitiveValue != null) {
-                    return builtInPrimitiveValue;
-                }
-            }
-            // resolve the path
-            List<XsdElementDeclaration> declarations = xsd.resolveDeclarationPath(path);
-            XsdElementDeclaration element = declarations.getLast();
-            if (lastNode.isAttribute()) {
-                return detect(xsd.resolveAttributeDeclaration(element, lastNode.name()));
-            }
-            return detect(element);
-        } catch (XsdAnyException anyException) {
-            return JsonPrimitive.STRING;
-        } catch (XsdNoSuchNodeException | XsdAmbiguousNodeException xsdException) {
-            throw new XsdDetectorException("Unable to detected primitive for path '" + path + "'", xsdException);
-        }
+    private XsdJsonPrimitiveDetector() {
     }
 
     /**
@@ -94,7 +58,7 @@ public class XsdJsonPrimitiveDetector implements XsdDetector<XsdJsonPrimitiveDet
      * @param element the element declaration
      * @return the JSON primitive type, or null if the element has no text content (element-only, mixed or empty)
      */
-    public JsonPrimitive detect(XsdElementDeclaration element) {
+    public static JsonPrimitive detect(XsdElementDeclaration element) {
         return detect(element.getSimpleContentType());
     }
 
@@ -104,7 +68,7 @@ public class XsdJsonPrimitiveDetector implements XsdDetector<XsdJsonPrimitiveDet
      * @param attribute the attribute declaration
      * @return the JSON primitive type
      */
-    public JsonPrimitive detect(XsdAttributeDeclaration attribute) {
+    public static JsonPrimitive detect(XsdAttributeDeclaration attribute) {
         return detect(attribute.getType());
     }
 

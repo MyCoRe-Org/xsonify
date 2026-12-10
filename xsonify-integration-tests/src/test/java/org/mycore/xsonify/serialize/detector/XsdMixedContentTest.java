@@ -1,27 +1,28 @@
 package org.mycore.xsonify.serialize.detector;
 
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
-import org.mycore.xsonify.xml.XmlExpandedName;
-import org.mycore.xsonify.xml.XmlNamespace;
-import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdUtil;
-import org.mycore.xsonify.xsd.XsdElementDeclaration;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.jdom2.Namespace;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.mycore.xsonify.xml.XmlExpandedName;
+import org.mycore.xsonify.xml.XmlPath;
+import org.mycore.xsonify.xsd.Xsd;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
+import org.mycore.xsonify.xsd.XsdUtil;
 
-public class XsdMixedContentDetectorTest extends XsdDetectorTest {
+public class XsdMixedContentTest extends XsdDetectorTest {
 
     @Test
     public void getMixedContentElements() throws Exception {
         Xsd modsXsd = XsdUtil.getXsdFromCatalog("mods-3-8.xsd");
-        XsdMixedContentDetector feature = new XsdMixedContentDetector(modsXsd);
 
-        List<XmlExpandedName> mixed = feature.getMixedContentElements().stream()
+        List<XmlExpandedName> mixed = modsXsd.getElementDeclarations().stream()
+            .filter(XsdElementDeclaration::isMixed)
             .map(XsdElementDeclaration::getName)
             .toList();
         assertEquals(6, mixed.size());
@@ -36,11 +37,11 @@ public class XsdMixedContentDetectorTest extends XsdDetectorTest {
     @Test
     public void is() throws Exception {
         Xsd testXsd = XsdUtil.getXsdFromCatalog("test.xsd");
-        Map<String, XmlNamespace> ns = getNamespaces(testXsd);
-        XsdMixedContentDetector feature = new XsdMixedContentDetector(testXsd);
+        Map<String, Namespace> ns = getNamespaces(testXsd);
 
-        Assertions.assertFalse(feature.detect("/root", ns));
-        Assertions.assertTrue(feature.detect("/root/et:mixedContentTest", ns));
+        Assertions.assertFalse(testXsd.resolveDeclarationPath(XmlPath.of("/root", ns)).getLast().isMixed());
+        XsdElementDeclaration child = testXsd.resolveDeclarationPath(XmlPath.of("/root/et:mixedContentTest", ns)).getLast();
+        Assertions.assertTrue(child.isMixed());
     }
 
 }

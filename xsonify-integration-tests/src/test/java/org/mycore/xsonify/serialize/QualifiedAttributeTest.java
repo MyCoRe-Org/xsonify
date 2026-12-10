@@ -1,24 +1,27 @@
 package org.mycore.xsonify.serialize;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.StringReader;
+import java.util.List;
 
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
+import org.jdom2.input.SAXBuilder;
+import org.jdom2.output.Format;
+import org.jdom2.output.XMLOutputter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
-import org.mycore.xsonify.xml.XmlDocument;
-import org.mycore.xsonify.xml.XmlElement;
 import org.mycore.xsonify.xml.XmlEqualityChecker;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlName;
-import org.mycore.xsonify.xml.XmlNamespace;
-import org.mycore.xsonify.xml.XmlSaxParser;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdUtil;
@@ -49,7 +52,7 @@ public class QualifiedAttributeTest {
         assertRoundTrip("""
             <q:root xmlns:q="https://test.com/qualified">
               <q:element q:global="g" xml:lang="de" local="l" q:form="f"/>
-            </q:root>""", new XmlNamespace("q", URI));
+            </q:root>""", Namespace.getNamespace("q", URI));
     }
 
     /**
@@ -60,7 +63,7 @@ public class QualifiedAttributeTest {
         assertRoundTrip("""
             <root xmlns="https://test.com/qualified" xmlns:q="https://test.com/qualified">
               <element q:global="g" xml:lang="de" local="l" q:form="f"/>
-            </root>""", new XmlNamespace("", URI));
+            </root>""", Namespace.getNamespace("", URI));
     }
 
     /**
@@ -73,7 +76,44 @@ public class QualifiedAttributeTest {
             <q:root xmlns:q="https://test.com/qualified">
               <q:element/>
               <q:fixedElement q:type="fixedValue" type="y"/>
-            </q:root>""", new XmlNamespace("q", URI));
+            </q:root>""", Namespace.getNamespace("q", URI));
+    }
+
+    /**
+     * The json keeps the prefix of a qualified attribute because of a name conflict, but the document uses another
+     * prefix than the schema: the json has the schema's prefix, which json2xml resolves without a namespace declaration
+     * in the json.
+     */
+    @Test
+    public void schemaPrefixInsteadOfDocumentPrefix() throws Exception {
+        Document xml = parse("""
+            <root xmlns="https://test.com/qualified">
+              <element/>
+              <fixedElement xmlns:attns0="https://test.com/qualified" attns0:type="fixedValue" type="y"/>
+            </root>""");
+        String json = new Xml2JsonSerializer(xsd).serialize(xml).toString();
+        assertTrue(json.contains("\"@q:type\""), json);
+        assertFalse(json.contains("attns0"), json);
+
+        // the same attributes, with the schema's prefix
+        Element fixedElement = toXml(json, Namespace.getNamespace("", URI)).getRootElement()
+            .getChild("fixedElement", Namespace.getNamespace(URI));
+        assertEquals("fixedValue", fixedElement.getAttributeValue("type", Namespace.getNamespace(URI)));
+        assertEquals("y", fixedElement.getAttributeValue("type"));
+    }
+
+    /**
+     * The same, but the document binds the schema's prefix to another namespace: the json keeps the document's prefix.
+     */
+    @Test
+    public void documentPrefixIfSchemaPrefixIsBound() throws Exception {
+        String json = new Xml2JsonSerializer(xsd).serialize(parse("""
+            <root xmlns="https://test.com/qualified" xmlns:q="https://test.com/other">
+              <element/>
+              <fixedElement xmlns:attns0="https://test.com/qualified" attns0:type="fixedValue" type="y"/>
+            </root>""")).toString();
+        assertTrue(json.contains("\"@attns0:type\""), json);
+        assertFalse(json.contains("\"@q:type\""), json);
     }
 
     /**
@@ -86,18 +126,18 @@ public class QualifiedAttributeTest {
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
             .namespaceHandling(NamespaceDeclaration.OMIT)
             .build();
-        XmlDocument xml = parse("""
+        Document xml = parse("""
             <root xmlns="https://test.com/qualified">
               <element/>
               <fixedElement/>
             </root>""");
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
-        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
-        json2xml.setRootName(new XmlName("root", new XmlNamespace("", URI)));
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.getNamespace("", URI)), List.of()));
 
-        XmlElement fixedElement = json2xml.serialize(json).getRoot().getElements().get(1);
-        assertEquals("fixedValue", fixedElement.getAttribute("type", URI));
-        assertNull(fixedElement.getAttribute("type", ""));
+        Element fixedElement = json2xml.serialize(json).getRootElement().getChildren().get(1);
+        assertEquals("fixedValue", fixedElement.getAttributeValue("type", Namespace.getNamespace(URI)));
+        assertNull(fixedElement.getAttributeValue("type"));
     }
 
     /**
@@ -108,17 +148,17 @@ public class QualifiedAttributeTest {
         SerializerSettings settings = new SerializerSettingsBuilder()
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
             .build();
-        XmlDocument xml = parse("""
+        Document xml = parse("""
             <q:root xmlns:q="https://test.com/qualified">
               <q:fixedElement q:type="fixedValue" type="t"/>
             </q:root>""");
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
-        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
-        json2xml.setRootName(new XmlName("root", new XmlNamespace("q", URI)));
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.getNamespace("q", URI)), List.of()));
 
-        XmlElement fixedElement = json2xml.serialize(json).getRoot().getElements().getFirst();
-        assertEquals("fixedValue", fixedElement.getAttribute("type", URI), json::toPrettyString);
-        assertEquals("t", fixedElement.getAttribute("type", ""), json::toPrettyString);
+        Element fixedElement = json2xml.serialize(json).getRootElement().getChildren().getFirst();
+        assertEquals("fixedValue", fixedElement.getAttributeValue("type", Namespace.getNamespace(URI)), json::toPrettyString);
+        assertEquals("t", fixedElement.getAttributeValue("type"), json::toPrettyString);
     }
 
     /**
@@ -126,10 +166,10 @@ public class QualifiedAttributeTest {
      */
     @Test
     public void unprefixedNameOfTwoAttributes() throws Exception {
-        XmlElement fixedElement = toXml("""
-            { "fixedElement": { "@type": "x" } }""", new XmlNamespace("q", URI)).getRoot().getElements().getFirst();
-        assertEquals("x", fixedElement.getAttribute("type", ""));
-        assertNull(fixedElement.getAttribute("type", URI));
+        Element fixedElement = toXml("""
+            { "fixedElement": { "@type": "x" } }""", Namespace.getNamespace("q", URI)).getRootElement().getChildren().getFirst();
+        assertEquals("x", fixedElement.getAttributeValue("type"));
+        assertNull(fixedElement.getAttributeValue("type", Namespace.getNamespace(URI)));
     }
 
     /**
@@ -138,13 +178,13 @@ public class QualifiedAttributeTest {
      */
     @Test
     public void generatedPrefix() throws Exception {
-        XmlDocument xml = toXml("""
+        Document xml = toXml("""
             { "@xmlns:q": "https://test.com/other", "element": [ { "@global": "g" } ] }""",
-            new XmlNamespace("", URI));
-        XmlElement element = xml.getRoot().getElements().getFirst();
-        assertEquals("g", element.getAttribute("global", URI));
-        assertEquals("https://test.com/other", element.getNamespace("q").uri());
-        assertEquals(URI, element.getNamespace("ns0").uri());
+            Namespace.getNamespace("", URI));
+        Element element = xml.getRootElement().getChildren().getFirst();
+        assertEquals("g", element.getAttributeValue("global", Namespace.getNamespace(URI)));
+        assertEquals("https://test.com/other", element.getNamespace("q").getURI());
+        assertEquals(URI, element.getNamespace("ns0").getURI());
     }
 
     /**
@@ -160,32 +200,32 @@ public class QualifiedAttributeTest {
         assertNull(element.getAttribute(new XmlExpandedName("local", URI)));
     }
 
-    private static XmlDocument toXml(String json, XmlNamespace rootNamespace) throws Exception {
-        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, new SerializerSettings());
-        json2xml.setRootName(new XmlName("root", rootNamespace));
+    private static Document toXml(String json, Namespace rootNamespace) throws Exception {
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd,
+            Json2XmlSerializer.Options.withRootName(new XmlName("root", rootNamespace), List.of()));
         return json2xml.serialize((ObjectNode) new ObjectMapper().readTree(json));
     }
 
-    private static void assertRoundTrip(String xmlString, XmlNamespace rootNamespace) throws Exception {
-        XmlDocument xml = parse(xmlString);
+    private static void assertRoundTrip(String xmlString, Namespace rootNamespace) throws Exception {
+        Document xml = parse(xmlString);
         SerializerSettings settings = new SerializerSettings();
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
 
-        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings);
-        json2xml.setRootName(new XmlName("root", rootNamespace));
-        XmlDocument roundTripped = json2xml.serialize(json);
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
+            Json2XmlSerializer.Options.withRootName(new XmlName("root", rootNamespace), List.of()));
+        Document roundTripped = json2xml.serialize(json);
 
         // where the prefixes are declared doesn't matter
         XmlEqualityChecker.EqualityResult result = new XmlEqualityChecker()
             .setNormalizeText(true)
             .setIgnoreAdditionalNamespaces(true)
-            .equalsWithResult(xml.getRoot(), roundTripped.getRoot());
+            .equalsWithResult(xml.getRootElement(), roundTripped.getRootElement());
         assertTrue(result.isEqual(), () -> result.getDifference() + "\njson: " + json.toPrettyString()
-            + "\nxml: " + roundTripped.toXml(true));
+            + "\nxml: " + new XMLOutputter(Format.getPrettyFormat()).outputString(roundTripped));
     }
 
-    private static XmlDocument parse(String xml) throws Exception {
-        return new XmlSaxParser().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+    private static Document parse(String xml) throws Exception {
+        return new SAXBuilder().build(new StringReader(xml));
     }
 
 }
