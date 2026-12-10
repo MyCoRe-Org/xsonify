@@ -124,6 +124,10 @@
 
   <dependencies>
     <dependency>
+      <groupId>org.jdom</groupId>
+      <artifactId>jdom2</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.mycore.xsonify</groupId>
       <artifactId>xsonify-xml</artifactId>
     </dependency>
