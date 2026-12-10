@@ -7,13 +7,18 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.StringReader;
+import java.net.URI;
+import java.net.URL;
 import java.util.List;
 import java.util.Map;
 
+import org.jdom2.Namespace;
 import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.xml.XmlExpandedName;
-import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlPath;
+import org.xml.sax.InputSource;
+import org.xml.sax.ext.DefaultHandler2;
 
 /**
  * Tests the declaration model {@link XsdParser} builds: imports, includes, redefines, references, derivations and
@@ -32,18 +37,89 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
             Xsd xsd = getXsd(schemaLocation);
             assertFalse(xsd.getGlobalElementDeclarations().isEmpty(), schemaLocation);
             assertTrue(xsd.getElementDeclarations().containsAll(xsd.getGlobalElementDeclarations()), schemaLocation);
-            assertEquals(schemaLocation, xsd.getDocumentMap().keySet().iterator().next());
+            assertEquals(schemaLocation, xsd.getDocumentLocations().getFirst());
         }
     }
 
     @Test
-    public void documentMap() throws Exception {
+    public void xml11PrefixUndeclarationIsNotCollected() throws Exception {
+        String schema = """
+            <?xml version="1.1"?>
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:p="">
+              <xs:element name="root" type="xs:string"/>
+            </xs:schema>""";
+        XsdParser parser = new XsdParser((publicId, systemId) -> new InputSource(new StringReader(schema)));
+        Xsd xsd = parser.parse("schema.xsd");
+
+        assertNotNull(xsd.getGlobalElementDeclaration(name("root", "")));
+        assertFalse(xsd.collectNamespaces().containsKey("p"));
+        assertEquals(XS, xsd.collectNamespaces("xs").iterator().next().getURI());
+    }
+
+    @Test
+    public void documentLocations() throws Exception {
         Xsd xsd = getXsd("test.xsd");
         // imports, includes and the documents they import or include in turn
-        assertTrue(xsd.getDocumentMap().keySet().containsAll(List.of("test.xsd", "elementTest.xsd",
+        assertTrue(xsd.getDocumentLocations().containsAll(List.of("test.xsd", "elementTest.xsd",
             "circularTest.xsd", "includeCircleTestA.xsd", "includeCircleTestB.xsd", "sameNameTestA.xsd",
             "sameNameTestB.xsd", "simpleElement.xsd")));
-        assertEquals("https://test.com/circular", xsd.collectNamespaces("ct").iterator().next().uri());
+        assertEquals("https://test.com/circular", xsd.collectNamespaces("ct").iterator().next().getURI());
+    }
+
+    @Test
+    public void relativeIncludesUseTheirParentSchemaAsBase() throws Exception {
+        String rootLocation = "file:///schemas/root.xsd";
+        Map<String, String> documents = Map.of(
+            "/schemas/root.xsd", """
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                  <xs:include schemaLocation="left/parent.xsd"/>
+                  <xs:include schemaLocation="right/parent.xsd"/>
+                  <xs:element name="left" type="LeftType"/>
+                  <xs:element name="right" type="RightType"/>
+                </xs:schema>
+                """,
+            "/schemas/left/parent.xsd", relativeInclude(),
+            "/schemas/right/parent.xsd", relativeInclude(),
+            "/schemas/left/child.xsd", childSchema("l", "urn:left", "LeftType"),
+            "/schemas/right/child.xsd", childSchema("r", "urn:right", "RightType"));
+        XsdParser parser = new XsdParser(new DefaultHandler2() {
+            @Override
+            public InputSource resolveEntity(String name, String publicId, String baseURI, String systemId) {
+                URI location = baseURI == null ? URI.create(systemId) : URI.create(baseURI).resolve(systemId);
+                String schema = documents.get(location.getPath());
+                if (schema == null) {
+                    return null;
+                }
+                InputSource source = new InputSource(new StringReader(schema));
+                source.setSystemId(location.toString());
+                return source;
+            }
+        });
+
+        Xsd schema = parser.parse(rootLocation);
+
+        assertNotNull(schema.getGlobalElementDeclaration(name("left", "")));
+        assertNotNull(schema.getGlobalElementDeclaration(name("right", "")));
+        assertEquals("urn:left", schema.collectNamespaces("l").iterator().next().getURI());
+        assertEquals("urn:right", schema.collectNamespaces("r").iterator().next().getURI());
+        assertEquals(List.of(rootLocation, "left/parent.xsd", "child.xsd", "right/parent.xsd"),
+            schema.getDocumentLocations());
+    }
+
+    private static String relativeInclude() {
+        return """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:include schemaLocation="child.xsd"/>
+            </xs:schema>
+            """;
+    }
+
+    private static String childSchema(String prefix, String uri, String type) {
+        return """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:%s="%s">
+              <xs:simpleType name="%s"><xs:restriction base="xs:string"/></xs:simpleType>
+            </xs:schema>
+            """.formatted(prefix, uri, type);
     }
 
     @Test
@@ -152,8 +228,19 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
     public void doctype() throws Exception {
         for (Xsd xsd : List.of(getXsd("doctypeTest.xsd"), XsdUtil.getXsdFromResource("xsd/test/doctypeTest.xsd"))) {
             assertNotNull(xsd.getGlobalElementDeclaration(name("doctypeTest", "https://test.com/doctype")));
-            assertEquals(1, xsd.getDocumentMap().size());
+            assertEquals(1, xsd.getDocumentLocations().size());
         }
+    }
+
+    @Test
+    public void doctypeWithStreamOnlySchemaSource() throws Exception {
+        URL location = getClass().getResource("/xsd/test/doctypeTest.xsd");
+        XsdParser parser = new XsdParser((publicId, systemId) -> new InputSource(location.openStream()));
+
+        Xsd schema = parser.parse(location.toExternalForm());
+
+        assertNotNull(schema.getGlobalElementDeclaration(name("doctypeTest", "https://test.com/doctype")));
+        assertEquals(1, schema.getDocumentLocations().size());
     }
 
     @Test
@@ -198,7 +285,7 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
 
     private static XsdElementDeclaration path(Xsd xsd, String path, String uri) throws Exception {
         String prefix = path.substring(1, path.indexOf(':'));
-        return xsd.resolveDeclarationPath(XmlPath.of(path, Map.of(prefix, new XmlNamespace(prefix, uri))))
+        return xsd.resolveDeclarationPath(XmlPath.of(path, Map.of(prefix, Namespace.getNamespace(prefix, uri))))
             .getLast();
     }
 

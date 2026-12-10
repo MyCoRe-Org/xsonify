@@ -1,32 +1,32 @@
 package org.mycore.xsonify.xsd;
 
-import org.mycore.xsonify.xml.XmlDocument;
-import org.mycore.xsonify.xml.XmlDocumentLoader;
-import org.mycore.xsonify.xml.XmlElement;
-import org.mycore.xsonify.xml.XmlEntityResolverDocumentLoader;
-import org.mycore.xsonify.xml.XmlNamespace;
-import org.mycore.xsonify.xml.XmlResourceDocumentLoader;
-import org.mycore.xsonify.xml.XmlSaxParser;
-import org.xml.sax.SAXException;
+import static org.mycore.xsonify.xml.XmlNamespaces.XML_SCHEMA_INSTANCE_URI;
 
-import javax.xml.catalog.CatalogFeatures;
-import javax.xml.catalog.CatalogManager;
-import javax.xml.catalog.CatalogResolver;
-import javax.xml.parsers.ParserConfigurationException;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
 import java.util.Collections;
 import java.util.Enumeration;
 
-import static org.mycore.xsonify.xml.XmlNamespace.XML_SCHEMA_INSTANCE_URI;
+import javax.xml.catalog.CatalogFeatures;
+import javax.xml.catalog.CatalogManager;
+import javax.xml.catalog.CatalogResolver;
+
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
+import org.xml.sax.EntityResolver;
+import org.xml.sax.InputSource;
 
 /**
  * Utility class for XSD-related operations.
  * Includes methods for determining the schema location of an XML document,
  * creating a catalog resolver, and parsing an XSD.
  */
-public abstract class XsdUtil {
+public final class XsdUtil {
+
+    private XsdUtil() {
+    }
 
     /**
      * Determines the location of the associated XSD schema for a given XML document.
@@ -53,26 +53,26 @@ public abstract class XsdUtil {
      * @param document The XML document whose associated XSD schema location needs to be determined.
      * @return The XSD schema location as a URI string if found; otherwise returns {@code null}.
      */
-    public static String getXsdSchemaLocation(XmlDocument document) {
-        XmlElement root = document.getRoot();
+    public static String getXsdSchemaLocation(Document document) {
+        Element root = document.getRootElement();
+        Namespace xsi = Namespace.getNamespace(XML_SCHEMA_INSTANCE_URI);
 
         // schemaLocation
-        String schemaLocation = root.getAttribute("schemaLocation", XML_SCHEMA_INSTANCE_URI);
+        String schemaLocation = root.getAttributeValue("schemaLocation", xsi);
         if (schemaLocation != null) {
             String[] split = schemaLocation.split(" ");
             return split.length == 2 ? split[1] : split[0];
         }
 
         // noNamespaceSchemaLocation
-        String noNamespaceSchemaLocation = root.getAttribute("noNamespaceSchemaLocation", XML_SCHEMA_INSTANCE_URI);
+        String noNamespaceSchemaLocation = root.getAttributeValue("noNamespaceSchemaLocation", xsi);
         if (noNamespaceSchemaLocation != null) {
             return noNamespaceSchemaLocation;
         }
 
         // namespace based on root
-        XmlNamespace namespace = root.getNamespace();
-        if (!XmlNamespace.EMPTY.equals(namespace)) {
-            return namespace.uri();
+        if (!root.getNamespaceURI().isEmpty()) {
+            return root.getNamespaceURI();
         }
 
         return null;
@@ -96,17 +96,14 @@ public abstract class XsdUtil {
     }
 
     /**
-     * Parses an XSD from a given schema location.
+     * Parses an XSD from a given schema location, resolved with the 'catalog.xml' on the class path.
      *
      * @param schemaLocation The location of the XSD schema.
      * @return A Xsd object representing the parsed XSD.
-     * @throws IOException                  If an I/O error occurs while reading the 'catalog.xml'.
-     * @throws XsdParseException            If an xsd parse error occur.
-     * @throws ParserConfigurationException If the xml sax parser couldn't be created.
-     * @throws SAXException                 for SAX errors.
+     * @throws IOException       If an I/O error occurs while reading the 'catalog.xml'.
+     * @throws XsdParseException If an xsd parse error occur.
      */
-    public static Xsd getXsdFromCatalog(String schemaLocation)
-        throws IOException, XsdParseException, ParserConfigurationException, SAXException {
+    public static Xsd getXsdFromCatalog(String schemaLocation) throws IOException, XsdParseException {
         CatalogResolver catalogResolver = XsdUtil.createCatalogResolver("catalog.xml");
         return getXsdFromCatalog(schemaLocation, catalogResolver);
     }
@@ -117,22 +114,33 @@ public abstract class XsdUtil {
      * @param schemaLocation  The location of the XSD schema.
      * @param catalogResolver The CatalogResolver to use for resolving catalogs.
      * @return A Xsd object representing the parsed XSD.
-     * @throws XsdParseException            If an xsd parse error occur.
-     * @throws ParserConfigurationException If the xml sax parser couldn't be created.
-     * @throws SAXException                 for SAX errors.
+     * @throws XsdParseException If an xsd parse error occur.
      */
     public static Xsd getXsdFromCatalog(String schemaLocation, CatalogResolver catalogResolver)
-        throws XsdParseException, ParserConfigurationException, SAXException {
-        XmlDocumentLoader loader = new XmlEntityResolverDocumentLoader(catalogResolver, new XmlSaxParser());
-        XsdParser parser = new XsdParser(loader);
-        return parser.parse(schemaLocation);
+        throws XsdParseException {
+        return new XsdParser(catalogResolver).parse(schemaLocation);
     }
 
-    public static Xsd getXsdFromResource(String systemResource)
-        throws XsdParseException, ParserConfigurationException, SAXException {
-        XmlDocumentLoader loader = new XmlResourceDocumentLoader(new XmlSaxParser());
-        XsdParser parser = new XsdParser(loader);
-        return parser.parse(systemResource);
+    /**
+     * Parses an XSD whose schema documents are system resources (see {@link ClassLoader#getSystemResource(String)}).
+     *
+     * @param systemResource the name of the system resource of the root schema document
+     * @return A Xsd object representing the parsed XSD.
+     * @throws XsdParseException If an xsd parse error occur.
+     */
+    public static Xsd getXsdFromResource(String systemResource) throws XsdParseException {
+        return new XsdParser(systemResourceResolver()).parse(systemResource);
+    }
+
+    /**
+     * @return an entity resolver which resolves system ids to system resources (see
+     * {@link ClassLoader#getSystemResource(String)}), null if there is no such resource
+     */
+    public static EntityResolver systemResourceResolver() {
+        return (publicId, systemId) -> {
+            URL url = ClassLoader.getSystemResource(systemId);
+            return url != null ? new InputSource(url.toString()) : null;
+        };
     }
 
 }

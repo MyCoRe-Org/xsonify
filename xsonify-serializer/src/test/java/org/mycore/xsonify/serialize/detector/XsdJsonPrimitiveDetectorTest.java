@@ -1,50 +1,69 @@
 package org.mycore.xsonify.serialize.detector;
 
+import java.util.Map;
+
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mycore.xsonify.serialize.SerializerSettings;
+import org.mycore.xsonify.serialize.Xml2JsonSerializer;
 import org.mycore.xsonify.serialize.detector.XsdJsonPrimitiveDetector.JsonPrimitive;
-import org.mycore.xsonify.xml.XmlNamespace;
+import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdParseException;
+import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdUtil;
-import org.xml.sax.SAXException;
-
-import javax.xml.parsers.ParserConfigurationException;
-import java.util.Map;
 
 public class XsdJsonPrimitiveDetectorTest {
 
-    private final static XmlNamespace NS = new XmlNamespace("", "https://test.com/jsonPrimitiveDetectorTest");
+    private final static Namespace NS = Namespace.getNamespace("", "https://test.com/jsonPrimitiveDetectorTest");
 
-    private final static Map<String, XmlNamespace> NS_MAP = Map.of("", NS);
+    private final static Map<String, Namespace> NS_MAP = Map.of("", NS);
 
     @Test
-    public void detect() throws ParserConfigurationException, SAXException, XsdDetectorException, XsdParseException {
+    public void detect() throws Exception {
         Xsd xsd = XsdUtil.getXsdFromResource("jsonPrimitiveDetectorTest.xsd");
-        XsdJsonPrimitiveDetector detector = new XsdJsonPrimitiveDetector(xsd);
 
         // person
-        Assertions.assertEquals(JsonPrimitive.STRING, detector.detect("/person/firstName", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.STRING, detector.detect("/person/lastName", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.NUMBER, detector.detect("/person/age", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detector.detect("/person/male", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detector.detect("/person/employed", NS_MAP));
+        Assertions.assertEquals(JsonPrimitive.STRING, detect(xsd, "/person/firstName"));
+        Assertions.assertEquals(JsonPrimitive.STRING, detect(xsd, "/person/lastName"));
+        Assertions.assertEquals(JsonPrimitive.NUMBER, detect(xsd, "/person/age"));
+        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detect(xsd, "/person/male"));
+        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detect(xsd, "/person/employed"));
 
         // car
-        Assertions.assertEquals(JsonPrimitive.STRING, detector.detect("/car/@color", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.NUMBER, detector.detect("/car/@wheels", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detector.detect("/car/@turbo", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.STRING, detector.detect("/car/@any", NS_MAP));
-        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detector.detect("/car/@custom", NS_MAP));
+        Assertions.assertEquals(JsonPrimitive.STRING, detect(xsd, "/car/@color"));
+        Assertions.assertEquals(JsonPrimitive.NUMBER, detect(xsd, "/car/@wheels"));
+        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detect(xsd, "/car/@turbo"));
+        Assertions.assertEquals(JsonPrimitive.BOOLEAN, detect(xsd, "/car/@custom"));
 
         // number
-        Assertions.assertEquals(JsonPrimitive.NUMBER, detector.detect("/number", NS_MAP));
+        Assertions.assertEquals(JsonPrimitive.NUMBER, detect(xsd, "/number"));
 
         // integer
-        Assertions.assertEquals(JsonPrimitive.NUMBER, detector.detect("/integer", NS_MAP));
+        Assertions.assertEquals(JsonPrimitive.NUMBER, detect(xsd, "/integer"));
 
         // maintitle - simpleContent
-        Assertions.assertEquals(JsonPrimitive.STRING, detector.detect("/maintitle", NS_MAP));
+        Assertions.assertEquals(JsonPrimitive.STRING, detect(xsd, "/maintitle"));
+    }
+
+    @Test
+    public void wildcardAttributeIsText() throws Exception {
+        Xsd xsd = XsdUtil.getXsdFromResource("jsonPrimitiveDetectorTest.xsd");
+        Document xml = new Document(new Element("car", NS).setAttribute("any", "123"));
+
+        Assertions.assertTrue(new Xml2JsonSerializer(xsd, new SerializerSettings())
+            .serialize(xml).path("@any").isTextual());
+    }
+
+    private static JsonPrimitive detect(Xsd xsd, String name) throws Exception {
+        XmlPath path = XmlPath.of(name, NS_MAP);
+        XsdElementDeclaration element = xsd.resolveDeclarationPath(path).getLast();
+        if (path.last().isAttribute()) {
+            return XsdJsonPrimitiveDetector.detect(xsd.resolveAttributeDeclaration(element, path.last().name()));
+        }
+        return XsdJsonPrimitiveDetector.detect(element);
     }
 
 }

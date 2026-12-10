@@ -1,10 +1,6 @@
 module org.mycore.xsonify.serialize {
-    requires java.xml;
-    requires com.fasterxml.jackson.core;
-    requires com.fasterxml.jackson.databind;
-
-    requires org.mycore.xsonify.xml;
-    requires org.mycore.xsonify.xsd;
+    requires transitive com.fasterxml.jackson.databind;
+    requires transitive org.mycore.xsonify.xsd;
 
     exports org.mycore.xsonify.serialize;
 }

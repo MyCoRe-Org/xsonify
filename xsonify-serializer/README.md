@@ -12,6 +12,7 @@ defined in the XSD, preserving data integrity and facilitating data interchange 
 - [Configuration](#configuration)
     - [SerializerSettings](#serializersettings)
     - [SerializerStyle](#serializerstyle)
+- [Data Types](#data-types)
 
 ## Usage
 
@@ -20,16 +21,15 @@ defined in the XSD, preserving data integrity and facilitating data interchange 
 To convert an XML document to JSON:
 
 ```java
-// load xml
+// load xml (JDOM2)
 URL resource = getResource("/my.xml");
-XmlParser parser = new XmlSaxParser();
-XmlDocument xmlDocument = parser.parse(resource);
+Document xmlDocument = new SAXBuilder().build(resource);
 
 // load xsd - by catalog
 String schemaLocation = XsdUtil.getXsdSchemaLocation(xmlDocument);
 Xsd xsd = XsdUtil.getXsdFromCatalog(schemaLocation);
-// load xsd - or directly
-Xsd xsd = XsdUtil.getXsdSchemaLocation("/my.xsd")
+// load xsd - or with any entity resolver
+Xsd xsd = new XsdParser(entityResolver).parse("my.xsd");
 
 // create xml2json serializer
 Xml2JsonSerializer xml2jsonSerializer = new Xml2JsonSerializer(xsd, settings);
@@ -43,18 +43,25 @@ System.out.println(serializedJson.toPrettyString());
 
 ### JSON to XML Serialization
 
-To convert JSON data back to XML:
+The default settings omit the root name from JSON. Configure the root and any default namespace bindings when creating
+the serializer. Use the same settings and style in both directions.
 
 ```java
-// create json2xml serializer
-Json2XmlSerializer json2xmlSerializer = new Json2XmlSerializer(xsd);
+SerializerStyle style = new SerializerStyle();
+XmlName rootName = XmlName.of(xmlDocument.getRootElement());
+Json2XmlSerializer.Options options = Json2XmlSerializer.Options.withRootName(rootName, List.of());
+Json2XmlSerializer json2xmlSerializer = new Json2XmlSerializer(xsd, settings, style, options);
 
-// serialize to xml
-XmlDocument serializedXml = json2xmlSerializer.serialize(serializedJson);
-
-// output
-System.out.println(serializedXml.toXml(true));
+Document serializedXml = json2xmlSerializer.serialize(serializedJson);
+System.out.println(new XMLOutputter(Format.getPrettyFormat()).outputString(serializedXml));
 ```
+
+Use `Options.withRootLocalName("mods", namespaces)` to resolve the root namespace from the schema, or
+`Options.inferRoot(namespaces)` when the JSON contains the root wrapper (`omitRootElement(false)`).
+The namespace list is copied. A configured serializer can be shared across threads.
+
+When migrating from the setter API, pass the former `setRootName` or `setRootLocalName` argument to the corresponding
+option factory and pass the former `setNamespaces` or `addNamespace` values as the namespace list.
 
 ## Configuration
 
@@ -70,12 +77,18 @@ content, and other aspects are handled.
     - `ADD`: Include namespace declarations in the JSON.
     - `OMIT`: Exclude namespace declarations.
     - `ADD_IF_XS_ANY`: Include namespace declarations only for `xs:any` content.
-- **normalizeText**: (boolean) Normalize text content by trimming whitespace. Default is `true`.
+- **normalizeText**: (boolean) Normalize text content: each sequence of whitespace becomes a single space, leading and
+  trailing whitespace is removed. In mixed content, whitespace next to an element is kept as a single space. Default is
+  `true`.
 - **elementPrefixHandling**: Strategy for handling prefixes in element names.
     - `RETAIN_ORIGINAL`: Keep prefixes as in the source XML.
     - `OMIT_IF_NO_CONFLICT`: Omit prefixes if there are no naming conflicts.
 - **attributePrefixHandling**: Strategy for handling prefixes in attribute names (same options as
-  `elementPrefixHandling`).
+  `elementPrefixHandling`). With `OMIT_IF_NO_CONFLICT`, a declared attribute that keeps its prefix because of a
+  conflict gets the prefix the schema documents bind to its namespace, e.g. `xlink:type` for `attns0:type`. JSON to
+  XML resolves this prefix from the schema, so the JSON needs no namespace declaration for it. The document's prefix
+  is kept if the schema documents don't bind the namespace to a prefix, or if the document binds the schema's prefix
+  to another namespace.
 - **jsonStructure**: Determines how child elements are represented.
     - `ENFORCE_ARRAY`: Always use arrays for child elements.
     - `SINGLE_OR_ARRAY`: Use arrays when there are multiple children.
@@ -85,7 +98,9 @@ content, and other aspects are handled.
     - `SIMPLIFY_SIMPLETYPE`: Simplify if it's an `xs:simpleType`.
     - `SIMPLIFY_IF_POSSIBLE`: Simplify when possible.
 - **mixedContentHandling**: How to handle mixed content.
-    - `UTF_8_ENCODING`: Encode mixed content using UTF-8.
+    - `UTF_8_ENCODING`: Write the mixed content as an XML string (normalized if `normalizeText` is set). The string
+      declares the namespaces it uses, including `xmlns=""` on elements without namespace, so it can be parsed on its
+      own.
     - `JSON_CONVERSION`: Convert mixed content to JSON.
 - **additionalNamespaceDeclarationStrategy**: Strategy for namespace declarations in XML output.
     - `NONE`: No special handling.
@@ -105,8 +120,8 @@ content, and other aspects are handled.
 SerializerSettings settings = new SerializerSettingsBuilder()
     .omitRootElement(false)
     .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
-    .namespaceHandling(NamespaceHandling.ADD)
-    .plainTextHandling(PlainTextHandling.SIMPLIFY_OR_WRAP)
+    .namespaceHandling(NamespaceDeclaration.ADD)
+    .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)
     .jsonStructure(JsonStructure.SCHEMA_BASED)
     .attributePrefixHandling(PrefixHandling.OMIT_IF_NO_CONFLICT)
     .mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)
@@ -141,3 +156,17 @@ SerializerStyle style = new SerializerStyle(
     "_order"   // orderKey
 );
 ```
+
+## Data Types
+
+XML to JSON writes the values of elements and attributes as JSON numbers or booleans if the schema declares a
+numeric type (`xs:int`, `xs:decimal`, `xs:double`, ...) or `xs:boolean`; every other value is a JSON string.
+
+JSON keeps the value, not its lexical form. JSON to XML therefore writes the canonical form, so a round trip can
+change the text while the value stays the same for the schema:
+
+- leading zeros and a plus sign are lost: `<part order="0052">` becomes `"@order": 52` and `order="52"`,
+- `1` and `0` of `xs:boolean` become `true` and `false`.
+
+Values without a JSON representation, like `INF`, `-INF` and `NaN` of `xs:double`, or values that don't match their
+type, are kept as JSON strings.

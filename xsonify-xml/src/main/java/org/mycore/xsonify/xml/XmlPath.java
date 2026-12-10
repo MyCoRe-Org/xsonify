@@ -1,25 +1,31 @@
 package org.mycore.xsonify.xml;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
+import org.jdom2.Attribute;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
+
 /**
- * A lightweight API providing functionality for navigating XML data similar to XPath, but with a simpler approach.
- * This class supports selection of elements and attributes.
+ * The path of an element or attribute as a list of names, e.g. {@code /mods:mods/mods:titleInfo/@xlink:type}. It's not
+ * evaluated against a document (it has no predicates or positions), but used to look up the declaration of an element
+ * or attribute in a schema and to describe a node in messages.
  * <p>
  * Example usage:
  * <pre>
- *     XmlPath path = XmlPath.of(someXmlElement);
+ *     XmlPath path = XmlPath.of(element);
  *     for (XmlPath.Node node : path) {
  *         // process node
  *     }
  * </pre>
+ *
+ * @param nodes the nodes of the path, from the root to the element or attribute
  */
-public class XmlPath implements Iterable<XmlPath.Node> {
+public record XmlPath(List<Node> nodes) implements Iterable<XmlPath.Node> {
 
     /**
      * Enum defining types of XML nodes that can be handled by XmlPath.
@@ -29,45 +35,12 @@ public class XmlPath implements Iterable<XmlPath.Node> {
     }
 
     /**
-     * Contains the nodes of this XmlPath.
-     */
-    public List<Node> nodes;
-
-    /**
-     * Creates an empty XmlPath.
-     */
-    public XmlPath() {
-        this.nodes = new ArrayList<>();
-    }
-
-    /**
-     * Add a new node to the path.
+     * Creates a path of the given nodes.
      *
-     * @param node the node to be added
+     * @param nodes the nodes of the path, from the root to the element or attribute
      */
-    public void add(Node node) {
-        this.nodes.add(node);
-    }
-
-    /**
-     * Add a new node to the path with the provided name and type.
-     *
-     * @param name the name of the node to be added
-     * @param type the type of the node to be added
-     */
-    public void add(XmlName name, Type type) {
-        this.nodes.add(new Node(name, type));
-    }
-
-    /**
-     * Add a new node to the path at the specified index with the provided name and type.
-     *
-     * @param index the index at which the node should be inserted
-     * @param name  the name of the node to be added
-     * @param type  the type of the node to be added
-     */
-    public void add(int index, XmlName name, Type type) {
-        this.nodes.add(index, new Node(name, type));
+    public XmlPath {
+        nodes = List.copyOf(nodes);
     }
 
     /**
@@ -94,10 +67,7 @@ public class XmlPath implements Iterable<XmlPath.Node> {
      * @return the root node, or {@code null} if empty
      */
     public Node root() {
-        if (this.nodes.isEmpty()) {
-            return null;
-        }
-        return this.nodes.get(0);
+        return this.nodes.isEmpty() ? null : this.nodes.getFirst();
     }
 
     /**
@@ -106,10 +76,7 @@ public class XmlPath implements Iterable<XmlPath.Node> {
      * @return the last node, or {@code null} if empty
      */
     public Node last() {
-        if (this.nodes.isEmpty()) {
-            return null;
-        }
-        return this.nodes.get(this.nodes.size() - 1);
+        return this.nodes.isEmpty() ? null : this.nodes.getLast();
     }
 
     /**
@@ -122,35 +89,9 @@ public class XmlPath implements Iterable<XmlPath.Node> {
         return this.nodes.get(index);
     }
 
-    /**
-     * Returns all nodes in the path.
-     *
-     * @return the list of nodes
-     */
-    public List<Node> getNodes() {
-        return nodes;
-    }
-
     @Override
     public Iterator<Node> iterator() {
         return nodes.iterator();
-    }
-
-    /**
-     * Returns a new XmlPath containing only element nodes, stopping at the first attribute.
-     *
-     * @return a new XmlPath with only element nodes
-     */
-    public XmlPath elements() {
-        XmlPath elementsPath = new XmlPath();
-        for (Node node : nodes) {
-            if (node.isElement()) {
-                elementsPath.add(node);
-            } else {
-                break;
-            }
-        }
-        return elementsPath;
     }
 
     /**
@@ -170,11 +111,7 @@ public class XmlPath implements Iterable<XmlPath.Node> {
                 throw new IllegalArgumentException("Base path is not a prefix of the current path.");
             }
         }
-        XmlPath relativePath = new XmlPath();
-        for (int i = base.size(); i < this.size(); i++) {
-            relativePath.add(this.at(i));
-        }
-        return relativePath;
+        return new XmlPath(this.nodes.subList(base.size(), this.size()));
     }
 
     @Override
@@ -204,34 +141,33 @@ public class XmlPath implements Iterable<XmlPath.Node> {
     }
 
     /**
-     * Create an XmlPath instance based on the specified XmlElement.
+     * Create an XmlPath instance based on the specified element.
      *
-     * @param element the XmlElement to generate the path from
-     * @return a new XmlPath representing the hierarchy of the specified XmlElement
+     * @param element the element to generate the path from
+     * @return a new XmlPath representing the hierarchy of the specified element
      */
-    public static XmlPath of(XmlElement element) {
-        XmlPath xmlPath = new XmlPath();
-        XmlElement parent = element.getParent();
-        if (parent != null) {
-            do {
-                xmlPath.add(0, parent.getName(), Type.ELEMENT);
-            } while ((parent = parent.getParent()) != null);
+    public static XmlPath of(Element element) {
+        return new XmlPath(elementNodes(element));
+    }
+
+    private static List<Node> elementNodes(Element element) {
+        List<Node> nodes = new ArrayList<>();
+        for (Element current = element; current != null; current = current.getParentElement()) {
+            nodes.add(new Node(XmlName.of(current), Type.ELEMENT));
         }
-        xmlPath.add(element.getName(), Type.ELEMENT);
-        return xmlPath;
+        return nodes.reversed();
     }
 
     /**
-     * Create an XmlPath instance based on the specified XmlAttribute.
+     * Create an XmlPath instance based on the specified attribute.
      *
-     * @param attribute the XmlAttribute to generate the path from
-     * @return a new XmlPath representing the hierarchy of the specified XmlAttribute
+     * @param attribute the attribute to generate the path from
+     * @return a new XmlPath representing the hierarchy of the specified attribute
      */
-    public static XmlPath of(XmlAttribute attribute) {
-        XmlElement element = attribute.getParent();
-        XmlPath xmlPath = XmlPath.of(element);
-        xmlPath.add(attribute.getName(), Type.ATTRIBUTE);
-        return xmlPath;
+    public static XmlPath of(Attribute attribute) {
+        List<Node> nodes = new ArrayList<>(elementNodes(attribute.getParent()));
+        nodes.add(new Node(XmlName.of(attribute), Type.ATTRIBUTE));
+        return new XmlPath(nodes);
     }
 
     /**
@@ -242,7 +178,7 @@ public class XmlPath implements Iterable<XmlPath.Node> {
      * @return a new XmlPath representing the given path
      */
     public static XmlPath of(String path) {
-        return of(path, new HashMap<>());
+        return of(path, Map.of());
     }
 
     /**
@@ -252,38 +188,34 @@ public class XmlPath implements Iterable<XmlPath.Node> {
      * @param namespaceMap a map of namespaces used in the path
      * @return a new XmlPath representing the given path
      */
-    public static XmlPath of(String path, Map<String, XmlNamespace> namespaceMap) {
-        XmlPath xmlPath = new XmlPath();
+    public static XmlPath of(String path, Map<String, Namespace> namespaceMap) {
+        List<Node> nodes = new ArrayList<>();
         for (String s : path.split("/")) {
             if (!s.isEmpty()) {
-                Node node = createNode(s, namespaceMap);
-                xmlPath.add(node);
+                nodes.add(createNode(s, namespaceMap));
             }
         }
-        return xmlPath;
+        return new XmlPath(nodes);
     }
 
-    /**
-     * Represents a node in the path, with a name and a type.
-     */
-    private static Node createNode(String name, Map<String, XmlNamespace> namespaceMap) {
+    private static Node createNode(String name, Map<String, Namespace> namespaceMap) {
         Type type = name.startsWith("@") ? Type.ATTRIBUTE : Type.ELEMENT;
         String qualifiedName = Type.ATTRIBUTE.equals(type) ? name.substring(1) : name;
         return new Node(getName(qualifiedName, type, namespaceMap), type);
     }
 
-    private static XmlName getName(String qualifiedName, Type type, Map<String, XmlNamespace> namespaceMap) {
+    private static XmlName getName(String qualifiedName, Type type, Map<String, Namespace> namespaceMap) {
         return XmlName.of(qualifiedName, prefix -> {
-            if (Type.ATTRIBUTE.equals(type) && XmlNamespace.EMPTY.prefix().equals(prefix)) {
-                return XmlNamespace.EMPTY.uri();
+            if (Type.ATTRIBUTE.equals(type) && prefix.isEmpty()) {
+                return Namespace.NO_NAMESPACE.getURI();
             }
-            XmlNamespace namespace = namespaceMap.get(prefix);
+            Namespace namespace = namespaceMap.get(prefix);
             if (namespace != null) {
-                return namespace.uri();
+                return namespace.getURI();
             }
-            XmlNamespace defaultNamespace = XmlNamespace.getDefaultNamespace(prefix);
+            Namespace defaultNamespace = XmlNamespaces.getDefaultNamespace(prefix);
             if (defaultNamespace != null) {
-                return defaultNamespace.uri();
+                return defaultNamespace.getURI();
             }
             throw new RuntimeException("Unable to get namespace uri for '" + qualifiedName + "'.");
         });

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:p="urn:x" targetNamespace="urn:root"
+           elementFormDefault="qualified">
+  <xs:import namespace="urn:x" schemaLocation="xsd/test/mixedContentNamespaceTestInner.xsd"/>
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="outer">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element ref="p:inner"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

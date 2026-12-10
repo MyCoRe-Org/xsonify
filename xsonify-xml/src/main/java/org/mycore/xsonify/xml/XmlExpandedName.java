@@ -2,6 +2,9 @@ package org.mycore.xsonify.xml;
 
 import java.util.function.Function;
 
+import org.jdom2.Attribute;
+import org.jdom2.Element;
+
 /**
  * Represents an XML expanded name, as defined in the XML Namespaces specification.
  * <p>
@@ -72,6 +75,22 @@ public record XmlExpandedName(String local, String uri) {
     public static XmlExpandedName of(XmlQualifiedName qualifiedName, Function<String, String> prefixToUriResolver) {
         String uri = prefixToUriResolver.apply(qualifiedName.prefix());
         return new XmlExpandedName(qualifiedName.localName(), uri);
+    }
+
+    /**
+     * @param element the element
+     * @return the expanded name of the element
+     */
+    public static XmlExpandedName of(Element element) {
+        return new XmlExpandedName(element.getName(), element.getNamespaceURI());
+    }
+
+    /**
+     * @param attribute the attribute
+     * @return the expanded name of the attribute
+     */
+    public static XmlExpandedName of(Attribute attribute) {
+        return new XmlExpandedName(attribute.getName(), attribute.getNamespaceURI());
     }
 
 }

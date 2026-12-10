@@ -1,26 +1,34 @@
 package org.mycore.xsonify.serialize;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import org.jdom2.Attribute;
+import org.jdom2.Content;
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
+import org.jdom2.Text;
+import org.jdom2.output.Format;
+import org.jdom2.output.XMLOutputter;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 import org.mycore.xsonify.serialize.detector.XsdDetectorException;
 import org.mycore.xsonify.serialize.detector.XsdJsonPrimitiveDetector;
-import org.mycore.xsonify.xml.XmlAttribute;
+import org.mycore.xsonify.serialize.detector.XsdPrefixConflictDetector;
 import org.mycore.xsonify.xml.XmlBuiltInAttributes;
-import org.mycore.xsonify.xml.XmlContent;
-import org.mycore.xsonify.xml.XmlDocument;
-import org.mycore.xsonify.xml.XmlElement;
+import org.mycore.xsonify.xml.XmlContents;
 import org.mycore.xsonify.xml.XmlExpandedName;
-import org.mycore.xsonify.xml.XmlNamespace;
+import org.mycore.xsonify.xml.XmlName;
+import org.mycore.xsonify.xml.XmlNamespaces;
 import org.mycore.xsonify.xml.XmlPath;
-import org.mycore.xsonify.xml.XmlText;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAnyException;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
@@ -38,25 +46,31 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * {@link SerializerSettings} configuration and a {@link SerializerStyle}.
  *
  * <p>Use this serializer by creating an instance with an {@link Xsd} schema
- * and calling the {@link #serialize(XmlDocument)} method.</p>
+ * and calling the {@link #serialize(Document)} method.</p>
  *
  * <p>Example usage:
  * <pre>{@code
  * Xml2JsonSerializer serializer = new Xml2JsonSerializer(xsd);
- * ObjectNode json = serializer.serialize(xmlDocument);
+ * ObjectNode json = serializer.serialize(document);
  * }</pre>
  */
 public class Xml2JsonSerializer extends SerializerBase {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    private final XsdPrefixConflictDetector prefixConflictDetector;
+
+    /**
+     * The prefixes the schema documents bind to a namespace URI, in the order of the documents.
+     */
+    private final Map<String, Set<String>> schemaPrefixes;
+
     /**
      * Constructs an {@code Xml2JsonSerializer} with the default {@link SerializerSettings} and {@link SerializerStyle}.
      *
      * @param xsd the XML schema definition to use for the serialization process.
-     * @throws SerializationException if the serializer cannot be initialized with the provided schema.
      */
-    public Xml2JsonSerializer(Xsd xsd) throws SerializationException {
+    public Xml2JsonSerializer(Xsd xsd) {
         this(xsd, new SerializerSettings());
     }
 
@@ -65,9 +79,8 @@ public class Xml2JsonSerializer extends SerializerBase {
      *
      * @param xsd      the XML schema definition to use for serialization.
      * @param settings the serializer settings to customize the XML-to-JSON process.
-     * @throws SerializationException if initialization fails with the provided schema or settings.
      */
-    public Xml2JsonSerializer(Xsd xsd, SerializerSettings settings) throws SerializationException {
+    public Xml2JsonSerializer(Xsd xsd, SerializerSettings settings) {
         this(xsd, settings, new SerializerStyle());
     }
 
@@ -77,23 +90,37 @@ public class Xml2JsonSerializer extends SerializerBase {
      * @param xsd      the XML schema definition to use for serialization.
      * @param settings the serializer settings to customize the XML-to-JSON process.
      * @param style    the style configuration for formatting JSON output.
-     * @throws SerializationException if initialization fails with the provided schema, settings, or style.
      */
-    public Xml2JsonSerializer(Xsd xsd, SerializerSettings settings, SerializerStyle style)
-        throws SerializationException {
+    public Xml2JsonSerializer(Xsd xsd, SerializerSettings settings, SerializerStyle style) {
         super(xsd, settings, style);
+        boolean omitPrefixes = SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings.attributePrefixHandling())
+            || SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings.elementPrefixHandling());
+        this.prefixConflictDetector = omitPrefixes ? new XsdPrefixConflictDetector(xsd) : null;
+        this.schemaPrefixes = collectSchemaPrefixes(xsd);
+    }
+
+    private static Map<String, Set<String>> collectSchemaPrefixes(Xsd xsd) {
+        Map<String, Set<String>> prefixes = new LinkedHashMap<>();
+        xsd.collectNamespaces().forEach((prefix, namespaces) -> {
+            if (!prefix.isEmpty()) {
+                namespaces.forEach(namespace -> prefixes
+                    .computeIfAbsent(namespace.getURI(), uri -> new LinkedHashSet<>()).add(prefix));
+            }
+        });
+        prefixes.replaceAll((uri, uriPrefixes) -> Collections.unmodifiableSet(uriPrefixes));
+        return Collections.unmodifiableMap(prefixes);
     }
 
     /**
-     * Serializes an XML document into JSON format.
+     * Serializes an XML document into JSON format. Only elements and texts are serialized, see {@link XmlContents}.
      *
      * @param document the XML document to be serialized.
      * @return an {@link ObjectNode} representing the serialized JSON output.
      * @throws SerializationException if an error occurs during serialization.
      */
-    public ObjectNode serialize(XmlDocument document) throws SerializationException {
+    public ObjectNode serialize(Document document) throws SerializationException {
         try {
-            XmlElement root = document.getRoot();
+            Element root = document.getRootElement();
             SerializationContext rootContext = new SerializationContext(root);
             serializeElement(rootContext);
             if (settings().omitRootElement()) {
@@ -102,15 +129,13 @@ public class Xml2JsonSerializer extends SerializerBase {
             ObjectNode json = MAPPER.createObjectNode();
             json.set(getName(rootContext), rootContext.json());
             return json;
-        } catch (XsdDetectorException | XsdAnyException exception) {
+        } catch (XsdDetectorException exception) {
             throw new SerializationException(exception);
         }
     }
 
     private void serializeElement(SerializationContext context)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
-
-        XmlElement element = context.xmlElement();
+        throws XsdDetectorException {
 
         // NAMESPACES
         handleNamespaceDeclaration(context);
@@ -125,7 +150,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         }
 
         // TEXT
-        if (element.hasText()) {
+        if (context.hasText()) {
             handleText(context);
         }
 
@@ -137,7 +162,7 @@ public class Xml2JsonSerializer extends SerializerBase {
 
         // CHILDREN
         for (List<SerializationContext> childContextList : context.getGroupedChildren()) {
-            SerializationContext firstChildContext = childContextList.get(0);
+            SerializationContext firstChildContext = childContextList.getFirst();
             String name = getName(firstChildContext);
             JsonNode childNode = useArray(childContextList) ? serializeChildElements(childContextList)
                 : serializeChildElement(firstChildContext, name);
@@ -148,7 +173,7 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private ArrayNode serializeChildElements(List<SerializationContext> contextList)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
+        throws XsdDetectorException {
         ArrayNode array = MAPPER.createArrayNode();
         for (SerializationContext childContext : contextList) {
             serializeChildElement(childContext, array);
@@ -157,8 +182,7 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private JsonNode serializeChildElement(SerializationContext context, String propertyName)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
-        XmlElement xmlElement = context.xmlElement();
+        throws XsdDetectorException {
         if (hasPlainText(context)) {
             context.parentContext().json().set(propertyName, toJsonValue(context));
             return null;
@@ -168,8 +192,7 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private void serializeChildElement(SerializationContext context, ArrayNode jsonArray)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
-        XmlElement xmlElement = context.xmlElement();
+        throws XsdDetectorException {
         if (hasPlainText(context)) {
             jsonArray.add(toJsonValue(context));
             return;
@@ -178,16 +201,15 @@ public class Xml2JsonSerializer extends SerializerBase {
         jsonArray.add(context.json());
     }
 
-    private String getText(XmlElement childElement) {
-        return settings().normalizeText() ? childElement.getTextNormalized() : childElement.getText();
+    private String getText(SerializationContext context) {
+        return settings().normalizeText() ? context.textNormalized() : context.text();
     }
 
     /**
      * Converts the text of the given element to a JSON value, typed according to the schema.
      */
     private JsonNode toJsonValue(SerializationContext context) throws XsdDetectorException {
-        XmlElement element = context.xmlElement();
-        return toJsonValue(detectJsonPrimitive(context), element.getTextNormalized(), getText(element));
+        return toJsonValue(detectJsonPrimitive(context), context.textNormalized(), getText(context));
     }
 
     private XsdJsonPrimitiveDetector.JsonPrimitive detectJsonPrimitive(SerializationContext context)
@@ -200,7 +222,7 @@ public class Xml2JsonSerializer extends SerializerBase {
                 "Unable to detected primitive for path '" + XmlPath.of(context.xmlElement()) + "'",
                 context.resolveException());
         }
-        return jsonPrimitiveDetector().detect(context.xsdElement());
+        return XsdJsonPrimitiveDetector.detect(context.xsdElement());
     }
 
     /**
@@ -241,44 +263,72 @@ public class Xml2JsonSerializer extends SerializerBase {
         return factory.textNode(text);
     }
 
-    private String getName(SerializationContext context) throws XsdDetectorException {
-        XmlElement element = context.xmlElement();
-        return context.omitElementPrefix ? element.getLocalName() : element.getQualifiedName().toString();
+    private String getName(SerializationContext context) {
+        Element element = context.xmlElement();
+        return context.omitElementPrefix ? element.getName() : element.getQualifiedName();
     }
 
-    private String getAttributeName(SerializationContext context, XmlAttribute attribute,
+    private String getAttributeName(SerializationContext context, Attribute attribute,
         ResolvedAttribute resolved) throws XsdDetectorException {
         if (SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT.equals(settings().attributePrefixHandling())) {
             boolean hasNameConflict = hasPrefixConflict(context, attribute, resolved);
-            return getAttributeName(hasNameConflict ? attribute.getQualifiedName() : attribute.getLocalName());
+            return getAttributeName(hasNameConflict ? getSchemaQualifiedName(attribute, resolved) : attribute.getName());
         }
         return getAttributeName(attribute.getQualifiedName());
     }
 
-    private boolean hasPrefixConflict(SerializationContext context, XmlAttribute attribute,
+    /**
+     * Returns the qualified name of a declared attribute with a prefix the schema documents bind to its namespace,
+     * e.g. {@code xlink:type} for {@code attns0:type}. json2xml resolves such a prefix from the schema, so the json
+     * doesn't need the declaration of the document's prefix. The document's prefix is kept if the schema documents
+     * use it as well, if they don't bind the namespace to a prefix, or if the schema's prefix is bound to another
+     * namespace in the document.
+     */
+    private String getSchemaQualifiedName(Attribute attribute, ResolvedAttribute resolved) {
+        Namespace namespace = attribute.getNamespace();
+        if (resolved.declaration() == null || namespace.getURI().isEmpty()
+            || Namespace.XML_NAMESPACE.getURI().equals(namespace.getURI())) {
+            return attribute.getQualifiedName();
+        }
+        Set<String> prefixes = schemaPrefixes.get(namespace.getURI());
+        if (prefixes == null || prefixes.contains(namespace.getPrefix())) {
+            return attribute.getQualifiedName();
+        }
+        Element parent = attribute.getParent();
+        for (String prefix : prefixes) {
+            Namespace inScope = parent.getNamespace(prefix);
+            if (inScope == null || inScope.getURI().equals(namespace.getURI())) {
+                return prefix + ":" + attribute.getName();
+            }
+        }
+        return attribute.getQualifiedName();
+    }
+
+    private boolean hasPrefixConflict(SerializationContext context, Attribute attribute,
         ResolvedAttribute resolved) throws XsdDetectorException {
         if (resolved.xsAny()) {
             return true;
         }
         if (resolved.declaration() == null) {
-            if (XmlBuiltInAttributes.is(attribute.getExpandedName())) {
+            if (XmlBuiltInAttributes.is(XmlExpandedName.of(attribute))) {
                 return true;
             }
             throw new XsdDetectorException("Unable to serialize path: " + XmlPath.of(attribute),
                 resolved.resolveException());
         }
-        return prefixConflictDetector().hasAttributeConflict(context.xsdElement(), resolved.declaration());
+        return prefixConflictDetector.hasAttributeConflict(context.xsdElement(), resolved.declaration());
     }
 
     private String getAttributeName(String attributeName) {
         return style().attributePrefix() + attributeName;
     }
 
-    private String getXmlnsPrefix(SerializationContext context, XmlNamespace namespace) {
-        if (namespace.prefix().isEmpty() || (namespace.equals(context.getNamespace()) && context.omitElementPrefix)) {
+    private String getXmlnsPrefix(SerializationContext context, Namespace namespace) {
+        if (namespace.getPrefix().isEmpty()
+            || (XmlNamespaces.same(namespace, context.getNamespace()) && context.omitElementPrefix)) {
             return style().xmlnsPrefix();
         }
-        return style().xmlnsPrefix() + ":" + namespace.prefix();
+        return style().xmlnsPrefix() + ":" + namespace.getPrefix();
     }
 
     private boolean hasMixedContent(SerializationContext context) throws XsdDetectorException {
@@ -290,7 +340,7 @@ public class Xml2JsonSerializer extends SerializerBase {
                 "Unable to detect mixed content for '" + XmlPath.of(context.xmlElement()) + "'.",
                 context.resolveException());
         }
-        return mixedContentDetector().isMixed(context.xsdElement());
+        return context.xsdElement().isMixed();
     }
 
     private boolean useArray(List<SerializationContext> childContextList) throws XsdDetectorException {
@@ -299,18 +349,18 @@ public class Xml2JsonSerializer extends SerializerBase {
         if (childContextList.size() > 1) {
             return true;
         }
-        if (this.repeatableElementDetector() != null) {
-            SerializationContext child = childContextList.get(0);
+        if (SerializerSettings.JsonStructure.SCHEMA_BASED.equals(settings().jsonStructure())) {
+            SerializationContext child = childContextList.getFirst();
             // content of xs:any and the children of elements the schema doesn't know are not repeatable
             XsdElementDeclaration parent = child.parentContext().xsdElement();
             return parent != null
-                && this.repeatableElementDetector().isRepeatable(parent, child.xmlElement().getExpandedName());
+                && parent.isRepeatable(XmlExpandedName.of(child.xmlElement()));
         }
         return SerializerSettings.JsonStructure.ENFORCE_ARRAY.equals(settings().jsonStructure());
     }
 
-    private boolean hasPlainText(SerializationContext context) throws SerializationException {
-        XmlElement element = context.xmlElement();
+    private boolean hasPlainText(SerializationContext context) {
+        Element element = context.xmlElement();
         // ALWAYS WRAP
         if (SerializerSettings.PlainTextHandling.ALWAYS_WRAP.equals(settings().plainTextHandling())) {
             return false;
@@ -324,7 +374,7 @@ public class Xml2JsonSerializer extends SerializerBase {
             return false;
         }
         // check elements and attributes
-        if (element.hasElements() || element.hasAttributes()) {
+        if (!element.getChildren().isEmpty() || element.hasAttributes()) {
             return false;
         }
         // the topmost xs:any element declares an inherited namespace (see handleNamespaceDeclaration)
@@ -347,7 +397,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         return !context.isXsAnyContent();
     }
 
-    private boolean isSimpleType(SerializationContext context) throws SerializationException {
+    private boolean isSimpleType(SerializationContext context) {
         if (context.xsdElement() == null) {
             // no schema definition available (e.g. content of xs:any) -> the type is unknown
             return false;
@@ -392,14 +442,16 @@ public class Xml2JsonSerializer extends SerializerBase {
             return;
         }
         // introduced namespaces
-        Map<String, XmlNamespace> namespaces = new LinkedHashMap<>(context.xmlElement().getNamespacesIntroduced());
+        Map<String, Namespace> namespaces = new LinkedHashMap<>();
+        context.xmlElement().getNamespacesIntroduced()
+            .forEach(namespace -> namespaces.putIfAbsent(namespace.getPrefix(), namespace));
         // The namespace of xs:any content can't be derived from the schema. Declare an inherited namespace on the
         // topmost xs:any element, otherwise it would be lost.
         if (declaresInheritedXsAnyNamespace(context)) {
-            XmlNamespace elementNamespace = context.getNamespace();
-            namespaces.putIfAbsent(elementNamespace.prefix(), elementNamespace);
+            Namespace elementNamespace = context.getNamespace();
+            namespaces.putIfAbsent(elementNamespace.getPrefix(), elementNamespace);
         }
-        namespaces.values().forEach(ns -> context.json().put(getXmlnsPrefix(context, ns), ns.uri()));
+        namespaces.values().forEach(ns -> context.json().put(getXmlnsPrefix(context, ns), ns.getURI()));
     }
 
     /**
@@ -407,7 +459,7 @@ public class Xml2JsonSerializer extends SerializerBase {
      * If the element inherits a namespace instead, the declaration has to be added to the json.
      */
     private boolean declaresInheritedXsAnyNamespace(SerializationContext context) {
-        return context.isXsAnyContentRoot() && !XmlNamespace.EMPTY.equals(context.getNamespace());
+        return context.isXsAnyContentRoot() && !context.getNamespace().getURI().isEmpty();
     }
 
     private void handleText(SerializationContext context) throws XsdDetectorException {
@@ -415,35 +467,29 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private void handleAttributes(SerializationContext context) throws XsdDetectorException {
-        for (XmlAttribute attribute : context.xmlElement().getAttributes()) {
-            XsdAttributeDeclaration xsdAttribute = null;
-            if (context.xsdElement() != null) {
-                xsdAttribute = context.xsdElement().getAttribute(attribute.getExpandedName());
-            }
-            handleAttribute(context, attribute, xsdAttribute);
+        for (Attribute attribute : context.xmlElement().getAttributes()) {
+            handleAttribute(context, attribute);
         }
     }
 
-    private void handleAttribute(SerializationContext context, XmlAttribute attribute,
-        XsdAttributeDeclaration xsdAttribute)
-        throws XsdDetectorException {
+    private void handleAttribute(SerializationContext context, Attribute attribute) throws XsdDetectorException {
         ResolvedAttribute resolved = resolveAttribute(context, attribute);
         final String attributeName = getAttributeName(context, attribute, resolved);
         final String attributeValue = attribute.getValue();
         FixedAttributeHandling fixedAttributeHandling = settings().fixedAttributeHandling();
         if ((FixedAttributeHandling.OMIT_FULLY.equals(fixedAttributeHandling) ||
             FixedAttributeHandling.OMIT_IN_JSON.equals(fixedAttributeHandling))
-            && xsdAttribute != null && xsdAttribute.getFixedValue() != null) {
+            && resolved.declaration() != null && resolved.declaration().getFixedValue() != null) {
             return;
         }
         XsdJsonPrimitiveDetector.JsonPrimitive jsonPrimitive = detectJsonPrimitive(attribute, resolved);
         context.json().set(attributeName, toJsonValue(jsonPrimitive, attributeValue.trim(), attributeValue));
     }
 
-    private XsdJsonPrimitiveDetector.JsonPrimitive detectJsonPrimitive(XmlAttribute attribute,
+    private XsdJsonPrimitiveDetector.JsonPrimitive detectJsonPrimitive(Attribute attribute,
         ResolvedAttribute resolved) throws XsdDetectorException {
         XsdJsonPrimitiveDetector.JsonPrimitive builtIn
-            = XsdJsonPrimitiveDetector.detectBuiltInAttribute(attribute.getExpandedName());
+            = XsdJsonPrimitiveDetector.detectBuiltInAttribute(XmlExpandedName.of(attribute));
         if (builtIn != null) {
             return builtIn;
         }
@@ -454,13 +500,13 @@ public class Xml2JsonSerializer extends SerializerBase {
             throw new XsdDetectorException("Unable to detected primitive for path '" + XmlPath.of(attribute) + "'",
                 resolved.resolveException());
         }
-        return jsonPrimitiveDetector().detect(resolved.declaration());
+        return XsdJsonPrimitiveDetector.detect(resolved.declaration());
     }
 
     /**
      * Resolves an attribute against the declaration of its element.
      */
-    private ResolvedAttribute resolveAttribute(SerializationContext context, XmlAttribute attribute) {
+    private ResolvedAttribute resolveAttribute(SerializationContext context, Attribute attribute) {
         if (context.isXsAnyContent()) {
             return new ResolvedAttribute(null, true, null);
         }
@@ -469,7 +515,7 @@ public class Xml2JsonSerializer extends SerializerBase {
         }
         try {
             return new ResolvedAttribute(
-                xsd().resolveAttributeDeclaration(context.xsdElement(), attribute.getName()), false, null);
+                xsd().resolveAttributeDeclaration(context.xsdElement(), XmlName.of(attribute)), false, null);
         } catch (XsdAnyException anyException) {
             return new ResolvedAttribute(null, true, null);
         } catch (XsdException xsdException) {
@@ -489,9 +535,10 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private void handleMixedContent(SerializationContext context)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
+        throws XsdDetectorException {
         if (SerializerSettings.MixedContentHandling.UTF_8_ENCODING.equals(settings().mixedContentHandling())) {
-            String mixedContentAsString = context.xmlElement().encodeContent(StandardCharsets.UTF_8);
+            String mixedContentAsString =
+                XmlContents.encodeStandaloneContent(context.xmlElement(), settings().normalizeText());
             if (!mixedContentAsString.isEmpty()) {
                 context.json().put(style().mixedContentKey(), mixedContentAsString);
             }
@@ -501,46 +548,29 @@ public class Xml2JsonSerializer extends SerializerBase {
     }
 
     private void serializeMixedContent(SerializationContext context)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
+        throws XsdDetectorException {
         ArrayNode content = MAPPER.createArrayNode();
-        if (settings().normalizeText()) {
-            for (XmlElement.TrailingInfo trailingInfo : context.xmlElement().trailingContent()) {
-                XmlContent childContent = trailingInfo.content();
-                if (childContent instanceof XmlElement) {
-                    serializeMixedContentElement(context, (XmlElement) childContent, content);
-                } else if (childContent instanceof XmlText) {
-                    serializeMixedContentText((XmlText) childContent, content, true, trailingInfo.trailing());
-                }
-            }
-        } else {
-            for (XmlContent childContent : context.xmlElement().getContent()) {
-                if (childContent instanceof XmlElement) {
-                    serializeMixedContentElement(context, (XmlElement) childContent, content);
-                } else if (childContent instanceof XmlText) {
-                    serializeMixedContentText((XmlText) childContent, content, false, false);
-                }
+        List<Content> childContentList = settings().normalizeText()
+            ? XmlContents.getNormalizedContent(context.xmlElement()) : context.content();
+        for (Content childContent : childContentList) {
+            if (childContent instanceof Element childElement) {
+                serializeMixedContentElement(context, childElement, content);
+            } else if (childContent instanceof Text text) {
+                content.add(text.getText());
             }
         }
         context.json().set(style().mixedContentKey(), content);
     }
 
-    private void serializeMixedContentText(XmlText text, ArrayNode content, boolean normalize, boolean trailing) {
-        String textAsString = normalize ? text.normalize() : text.get();
-        if (normalize && trailing) {
-            textAsString += " ";
-        }
-        content.add(textAsString);
-    }
-
-    private void serializeMixedContentElement(SerializationContext parentContext, XmlElement element, ArrayNode content)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
+    private void serializeMixedContentElement(SerializationContext parentContext, Element element, ArrayNode content)
+        throws XsdDetectorException {
         SerializationContext context = new SerializationContext(element, parentContext);
         serializeMixedContentElement(context);
         content.add(context.json());
     }
 
     private void serializeMixedContentElement(SerializationContext context)
-        throws SerializationException, XsdDetectorException, XsdAnyException {
+        throws XsdDetectorException {
         // NAME
         String name = getName(context);
         context.json().put(style().mixedContentElementNameKey(), name);
@@ -557,7 +587,7 @@ public class Xml2JsonSerializer extends SerializerBase {
 
     private class SerializationContext {
 
-        private final XmlElement xmlElement;
+        private final Element xmlElement;
         private final SerializationContext parent;
         private XsdElementDeclaration xsdElement;
         private final ObjectNode json;
@@ -566,12 +596,13 @@ public class Xml2JsonSerializer extends SerializerBase {
         private boolean xsAnyContent;
         private XsdException resolveException;
         private final boolean omitElementPrefix;
+        private List<Content> content;
 
-        public SerializationContext(XmlElement element) throws XsdDetectorException {
+        public SerializationContext(Element element) throws XsdDetectorException {
             this(element, null);
         }
 
-        public SerializationContext(XmlElement element, SerializationContext parentContext)
+        public SerializationContext(Element element, SerializationContext parentContext)
             throws XsdDetectorException {
             this.xmlElement = element;
             this.parent = parentContext;
@@ -598,8 +629,9 @@ public class Xml2JsonSerializer extends SerializerBase {
                 return;
             }
             try {
-                this.xsdElement = parent == null ? xsd().resolveRootDeclaration(xmlElement.getName())
-                    : xsd().resolveChildDeclaration(parent.xsdElement, xmlElement.getName());
+                XmlName name = XmlName.of(xmlElement);
+                this.xsdElement = parent == null ? xsd().resolveRootDeclaration(name)
+                    : xsd().resolveChildDeclaration(parent.xsdElement, name);
             } catch (XsdAnyException anyException) {
                 // this element is content of xs:any
                 this.xsAnyContent = true;
@@ -609,8 +641,35 @@ public class Xml2JsonSerializer extends SerializerBase {
             }
         }
 
-        public XmlElement xmlElement() {
+        public Element xmlElement() {
             return xmlElement;
+        }
+
+        /**
+         * @return the elements and texts of the element, see {@link XmlContents#getContent(Element)}
+         */
+        public List<Content> content() {
+            if (content == null) {
+                content = XmlContents.getContent(xmlElement);
+            }
+            return content;
+        }
+
+        public boolean hasText() {
+            return content().stream().anyMatch(Text.class::isInstance);
+        }
+
+        public String text() {
+            StringBuilder text = new StringBuilder();
+            content().stream().filter(Text.class::isInstance).forEach(child -> text.append(child.getValue()));
+            return text.toString();
+        }
+
+        public String textNormalized() {
+            StringBuilder text = new StringBuilder();
+            content().stream().filter(Text.class::isInstance)
+                .forEach(child -> text.append(XmlContents.normalize(child.getValue())));
+            return text.toString();
         }
 
         public SerializationContext parentContext() {
@@ -633,11 +692,7 @@ public class Xml2JsonSerializer extends SerializerBase {
             return json;
         }
 
-        public XmlNamespace parentNamespace() {
-            return parent != null ? parent.getNamespace() : null;
-        }
-
-        public XmlNamespace getNamespace() {
+        public Namespace getNamespace() {
             return xmlElement.getNamespace();
         }
 
@@ -674,7 +729,7 @@ public class Xml2JsonSerializer extends SerializerBase {
 
         private void buildChildren() throws XsdDetectorException {
             this.children = new ArrayList<>();
-            for (XmlElement childElement : xmlElement.getElements()) {
+            for (Element childElement : xmlElement.getChildren()) {
                 SerializationContext childContext = new SerializationContext(childElement, this);
                 this.children.add(childContext);
             }
@@ -705,12 +760,12 @@ public class Xml2JsonSerializer extends SerializerBase {
                 throw new XsdDetectorException("Unable to serialize path: " + XmlPath.of(xmlElement),
                     resolveException);
             }
-            return parent != null && prefixConflictDetector().hasElementConflict(parent.xsdElement, xsdElement);
+            return parent != null && prefixConflictDetector.hasElementConflict(parent.xsdElement, xsdElement);
         }
 
         @Override
         public String toString() {
-            return xmlElement.toPrettyXml();
+            return new XMLOutputter(Format.getPrettyFormat()).outputString(xmlElement);
         }
     }
 

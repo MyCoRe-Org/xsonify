@@ -1,9 +1,12 @@
 package org.mycore.xsonify.xml;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.jdom2.Element;
+import org.jdom2.Namespace;
 
 /**
  * An implementation of the {@link XmlNamespaceDeclarationStrategy} that attempts to declare XML namespaces
@@ -12,26 +15,52 @@ import java.util.Map;
 public class XmlNamespaceDeclarationAncestorStrategy implements XmlNamespaceDeclarationStrategy {
 
     @Override
-    public void apply(XmlElement element) throws XmlException {
-        Map<XmlNamespace, List<XmlElement>> namespaceElementMap = new HashMap<>();
-        collect(element, namespaceElementMap);
-        for (Map.Entry<XmlNamespace, List<XmlElement>> entry : namespaceElementMap.entrySet()) {
-            XmlNamespace namespace = entry.getKey();
-            List<XmlElement> elements = entry.getValue();
+    public void apply(Element element) throws XmlException {
+        // key: prefix and uri (Namespace#equals ignores the prefix)
+        Map<String, List<Element>> namespaceElementMap = new LinkedHashMap<>();
+        Map<String, Namespace> namespaces = new LinkedHashMap<>();
+        collect(element, namespaceElementMap, namespaces);
+        for (Map.Entry<String, List<Element>> entry : namespaceElementMap.entrySet()) {
+            Namespace namespace = namespaces.get(entry.getKey());
+            List<Element> elements = entry.getValue();
             if (elements.size() == 1) {
                 continue;
             }
             // find ancestor
-            XmlElement commonAncestor = findCommonAncestor(elements);
+            Element commonAncestor = findCommonAncestor(elements);
             if (commonAncestor == null) {
                 throw new XmlException("Unable to find common ancestor for namespace " + namespace);
             }
-            // remove from element
-            for (XmlElement namespaceElement : elements) {
-                namespaceElement.removeAdditionalNamespace(namespace);
+            // Hoisting must not change a binding already in scope at the common ancestor.
+            Namespace inScope = commonAncestor.getNamespace(namespace.getPrefix());
+            if (inScope == null) {
+                commonAncestor.addNamespaceDeclaration(namespace);
+            } else if (!XmlNamespaces.same(inScope, namespace)) {
+                continue;
             }
-            // add to ancestor
-            commonAncestor.setAdditionalNamespace(namespace);
+            for (Element namespaceElement : elements) {
+                Element parent = namespaceElement.getParentElement();
+                if (namespaceElement != commonAncestor && parent != null
+                    && XmlNamespaces.same(parent.getNamespace(namespace.getPrefix()), namespace)) {
+                    removeAdditionalDeclaration(namespaceElement, namespace);
+                }
+            }
+        }
+    }
+
+    private static void removeAdditionalDeclaration(Element element, Namespace namespace) {
+        List<Namespace> declarations = element.getAdditionalNamespaces();
+        if (declarations.stream().noneMatch(declaration -> XmlNamespaces.same(declaration, namespace))) {
+            return;
+        }
+
+        // JDOM removes the first declaration with the same URI.
+        List<Namespace> original = new ArrayList<>(declarations);
+        original.forEach(element::removeNamespaceDeclaration);
+        for (Namespace declaration : original) {
+            if (!XmlNamespaces.same(declaration, namespace)) {
+                element.addNamespaceDeclaration(declaration);
+            }
         }
     }
 
@@ -39,20 +68,27 @@ public class XmlNamespaceDeclarationAncestorStrategy implements XmlNamespaceDecl
      * Recursively collects namespaces and associates them with the XML elements that introduce them.
      *
      * @param element             the current XML element being inspected
-     * @param namespaceElementMap a map from namespaces to the XML elements that introduce them
+     * @param namespaceElementMap the XML elements that introduce a namespace, by {@link #key(Namespace)}
+     * @param namespaces          the namespaces by {@link #key(Namespace)}
      */
-    private void collect(XmlElement element, Map<XmlNamespace, List<XmlElement>> namespaceElementMap) {
-        for (XmlNamespace namespace : element.getNamespacesIntroduced().values()) {
-            if (namespace.prefix().isEmpty()) {
+    private void collect(Element element, Map<String, List<Element>> namespaceElementMap,
+        Map<String, Namespace> namespaces) {
+        for (Namespace namespace : element.getNamespacesIntroduced()) {
+            if (namespace.getPrefix().isEmpty()) {
                 // default namespace declarations belong to the element, moving them changes element namespaces
                 continue;
             }
-            namespaceElementMap.putIfAbsent(namespace, new ArrayList<>());
-            namespaceElementMap.get(namespace).add(element);
+            String key = key(namespace);
+            namespaces.putIfAbsent(key, namespace);
+            namespaceElementMap.computeIfAbsent(key, k -> new ArrayList<>()).add(element);
         }
-        for (XmlElement childElement : element.getElements()) {
-            collect(childElement, namespaceElementMap);
+        for (Element childElement : element.getChildren()) {
+            collect(childElement, namespaceElementMap, namespaces);
         }
+    }
+
+    private static String key(Namespace namespace) {
+        return namespace.getPrefix() + " " + namespace.getURI();
     }
 
     /**
@@ -61,40 +97,16 @@ public class XmlNamespaceDeclarationAncestorStrategy implements XmlNamespaceDecl
      * @param elements a list of XML elements
      * @return the nearest common ancestor element, or null if no common ancestor exists
      */
-    private XmlElement findCommonAncestor(List<XmlElement> elements) {
-        XmlElement ancestor = elements.get(0).getParent();
+    private Element findCommonAncestor(List<Element> elements) {
+        Element ancestor = elements.getFirst();
         while (ancestor != null) {
-            boolean commonAncestorFound = true;
-            for (XmlElement element : elements) {
-                if (!isDescendantOf(element, ancestor)) {
-                    commonAncestorFound = false;
-                    break;
-                }
-            }
-            if (commonAncestorFound) {
+            Element candidate = ancestor;
+            if (elements.stream().allMatch(element -> candidate == element || candidate.isAncestor(element))) {
                 break;
             }
-            ancestor = ancestor.getParent();
+            ancestor = ancestor.getParentElement();
         }
         return ancestor;
-    }
-
-    /**
-     * Determines if one XML element is a descendant of another.
-     *
-     * @param element the potential descendant XML element
-     * @param other   the potential ancestor XML element
-     * @return true if 'element' is a descendant of 'other', false otherwise
-     */
-    private boolean isDescendantOf(XmlElement element, XmlElement other) {
-        XmlElement ancestor = element.getParent();
-        while (ancestor != null) {
-            if (ancestor == other) {
-                return true;
-            }
-            ancestor = ancestor.getParent();
-        }
-        return false;
     }
 
 }

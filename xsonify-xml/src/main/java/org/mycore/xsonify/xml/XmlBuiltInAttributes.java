@@ -2,6 +2,8 @@ package org.mycore.xsonify.xml;
 
 import java.util.Set;
 
+import org.jdom2.Namespace;
+
 /**
  * Provides a set of all XML and XML Schema Instance (XSI) built-in attributes.
  * <p>
@@ -19,15 +21,15 @@ public final class XmlBuiltInAttributes {
      * Each attribute is represented as an XmlExpandedName.
      */
     public static final Set<XmlExpandedName> BUILT_IN_ATTRIBUTES = Set.of(
-        new XmlExpandedName("lang", XmlNamespace.XML.uri()),
-        new XmlExpandedName("space", XmlNamespace.XML.uri()),
-        new XmlExpandedName("base", XmlNamespace.XML.uri()),
-        new XmlExpandedName("id", XmlNamespace.XML.uri()),
+        new XmlExpandedName("lang", Namespace.XML_NAMESPACE.getURI()),
+        new XmlExpandedName("space", Namespace.XML_NAMESPACE.getURI()),
+        new XmlExpandedName("base", Namespace.XML_NAMESPACE.getURI()),
+        new XmlExpandedName("id", Namespace.XML_NAMESPACE.getURI()),
 
-        new XmlExpandedName("type", XmlNamespace.XML_SCHEMA_INSTANCE_URI),
-        new XmlExpandedName("nil", XmlNamespace.XML_SCHEMA_INSTANCE_URI),
-        new XmlExpandedName("schemaLocation", XmlNamespace.XML_SCHEMA_INSTANCE_URI),
-        new XmlExpandedName("noNamespaceSchemaLocation", XmlNamespace.XML_SCHEMA_INSTANCE_URI));
+        new XmlExpandedName("type", XmlNamespaces.XML_SCHEMA_INSTANCE_URI),
+        new XmlExpandedName("nil", XmlNamespaces.XML_SCHEMA_INSTANCE_URI),
+        new XmlExpandedName("schemaLocation", XmlNamespaces.XML_SCHEMA_INSTANCE_URI),
+        new XmlExpandedName("noNamespaceSchemaLocation", XmlNamespaces.XML_SCHEMA_INSTANCE_URI));
 
     /**
      * Checks if the given attribute is a build-in attribute.

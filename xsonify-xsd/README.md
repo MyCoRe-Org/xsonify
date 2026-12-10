@@ -11,8 +11,8 @@ imports, includes, redefines, references, type derivations, groups and substitut
 
 ### `XsdParser`
 
-Loads a schema with an `XmlDocumentLoader`, which resolves the schema locations (e.g. with an XML catalog), and creates
-an `Xsd`. Errors in the schema, such as unresolvable references or invalid derivations, are fatal and lead to an
+Loads a schema with an `EntityResolver`, which resolves the schema locations (e.g. an XML catalog), and creates an
+`Xsd`. Errors in the schema, such as unresolvable references or invalid derivations, are fatal and lead to an
 `XsdParseException`.
 
 ### `Xsd`
@@ -26,7 +26,7 @@ The loaded schema. It is immutable and can be shared between threads. It provide
   `XsdAnyException` if the element or attribute is only allowed by `xs:any` or `xs:anyAttribute`,
   `XsdNoSuchNodeException` if it isn't allowed at all.
 - **Namespaces** the schema documents declare: `collectNamespaces()`, `collectNamespaces(prefix)`.
-- **The schema documents** as `XmlDocument`s: `getDocumentMap()`.
+- **The locations of the schema documents**, starting with the root document: `getDocumentLocations()`.
 
 ### `XsdElementDeclaration`
 
@@ -42,8 +42,8 @@ member types.
 ## Example Usage
 
 ```java
+import org.jdom2.Namespace;
 import org.mycore.xsonify.xml.XmlExpandedName;
-import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
@@ -67,7 +67,7 @@ public class XsdExample {
         root.getChildElements().forEach(child -> System.out.println("Child: " + child.getName()));
 
         // the declarations of a path
-        XmlNamespace ns = new XmlNamespace("mods", mods);
+        Namespace ns = Namespace.getNamespace("mods", mods);
         List<XsdElementDeclaration> path = xsd.resolveDeclarationPath(
             XmlPath.of("/mods:mods/mods:titleInfo/mods:title", Map.of("mods", ns)));
         System.out.println("Type of title: " + path.getLast().getSimpleContentType());

@@ -7,9 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Map;
 import java.util.Set;
 
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.Namespace;
 import org.junit.jupiter.api.Test;
+import org.mycore.xsonify.serialize.SerializerSettings;
+import org.mycore.xsonify.serialize.Xml2JsonSerializer;
 import org.mycore.xsonify.xml.XmlExpandedName;
-import org.mycore.xsonify.xml.XmlNamespace;
+import org.mycore.xsonify.xml.XmlName;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdUtil;
@@ -42,19 +47,28 @@ public class XsdPrefixConflictDetectorTest {
     public void detect() throws Exception {
         Xsd xsd = XsdUtil.getXsdFromResource("prefixConflictDetectorTest.xsd");
         XsdPrefixConflictDetector detector = new XsdPrefixConflictDetector(xsd);
-        Map<String, XmlNamespace> namespaces = Map.of(
-            "", new XmlNamespace("", NS),
-            "sn1", new XmlNamespace("sn1", "https://test.com/sameName1"),
-            "sn2", new XmlNamespace("sn2", "https://test.com/sameName2"));
+        XsdElementDeclaration root = xsd.getGlobalElementDeclaration(ROOT);
+        Namespace sn1 = Namespace.getNamespace("sn1", "https://test.com/sameName1");
+        Namespace sn2 = Namespace.getNamespace("sn2", "https://test.com/sameName2");
 
-        assertFalse(detector.detect("/root", namespaces));
-        assertFalse(detector.detect("/root/noConflictElement", namespaces));
-        assertTrue(detector.detect("/root/sn1:sameName", namespaces));
-        assertTrue(detector.detect("/root/sn2:sameName", namespaces));
-        assertFalse(detector.detect("/root/@noConflictAttribute", namespaces));
-        assertTrue(detector.detect("/root/@sn1:sameAttribute", namespaces));
-        // built-in attributes are not declared, their prefix is kept
-        assertTrue(detector.detect("/root/@xml:lang", namespaces));
+        assertFalse(detector.hasElementConflict(null, root));
+        assertFalse(detector.hasElementConflict(root,
+            xsd.resolveChildDeclaration(root, new XmlName("noConflictElement", Namespace.getNamespace(NS)))));
+        assertTrue(detector.hasElementConflict(root, xsd.resolveChildDeclaration(root, new XmlName("sameName", sn1))));
+        assertTrue(detector.hasElementConflict(root, xsd.resolveChildDeclaration(root, new XmlName("sameName", sn2))));
+        assertFalse(detector.hasAttributeConflict(root,
+            xsd.resolveAttributeDeclaration(root, new XmlName("noConflictAttribute", Namespace.NO_NAMESPACE))));
+        assertTrue(detector.hasAttributeConflict(root,
+            xsd.resolveAttributeDeclaration(root, new XmlName("sameAttribute", sn1))));
+    }
+
+    @Test
+    public void retainsBuiltInAttributePrefix() throws Exception {
+        Xsd xsd = XsdUtil.getXsdFromResource("prefixConflictDetectorTest.xsd");
+        Document xml = new Document(new Element("root", Namespace.getNamespace(NS))
+            .setAttribute("lang", "de", Namespace.XML_NAMESPACE));
+        assertEquals("de", new Xml2JsonSerializer(xsd, new SerializerSettings())
+            .serialize(xml).path("@xml:lang").asText());
     }
 
 }

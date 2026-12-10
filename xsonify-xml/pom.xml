@@ -10,9 +10,13 @@
 
   <artifactId>xsonify-xml</artifactId>
   <name>xsonify XML</name>
-  <description>XML model and SAX parser used by xsonify</description>
+  <description>XML helpers on top of JDOM2 used by xsonify</description>
 
   <dependencies>
+    <dependency>
+      <groupId>org.jdom</groupId>
+      <artifactId>jdom2</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-api</artifactId>

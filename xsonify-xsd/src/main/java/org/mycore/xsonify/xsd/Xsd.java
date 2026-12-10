@@ -9,15 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.mycore.xsonify.xml.XmlDocument;
+import org.jdom2.Namespace;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlName;
-import org.mycore.xsonify.xml.XmlNamespace;
 import org.mycore.xsonify.xml.XmlPath;
 
 /**
  * A loaded XML schema: the declarations of the elements which can appear in a document, with their content models,
- * attributes and simple types, and the schema documents it consists of.
+ * attributes and simple types, the locations of the schema documents it consists of and the namespaces they
+ * declare.
  * <p>
  * Instances are created by {@link XsdParser} and are immutable, so they can be shared between threads.
  * </p>
@@ -26,28 +26,29 @@ public class Xsd {
 
     private final String targetNamespace;
 
-    private final LinkedHashMap<String, XmlDocument> documentMap;
+    private final List<String> documentLocations;
 
     private final Map<XmlExpandedName, XsdElementDeclaration> globalElementDeclarations;
 
     private final List<XsdElementDeclaration> elementDeclarations;
 
-    private final Map<String, Set<XmlNamespace>> namespaces;
+    private final Map<String, Set<Namespace>> namespaces;
 
-    Xsd(String targetNamespace, LinkedHashMap<String, XmlDocument> documentMap,
+    /**
+     * @param targetNamespace           the target namespace of the root schema document, null or empty if it has none
+     * @param documentLocations         the locations of the schema documents, starting with the root document
+     * @param namespaces                the namespaces the schema documents declare, by prefix (unmodifiable)
+     * @param globalElementDeclarations the global element declarations by name, in the order of the schema
+     * @param elementDeclarations       all element declarations which can appear in a document
+     */
+    Xsd(String targetNamespace, List<String> documentLocations, Map<String, Set<Namespace>> namespaces,
         Map<XmlExpandedName, XsdElementDeclaration> globalElementDeclarations,
         List<XsdElementDeclaration> elementDeclarations) {
-        this.targetNamespace = targetNamespace != null ? targetNamespace : XmlNamespace.EMPTY.uri();
-        this.documentMap = documentMap;
+        this.targetNamespace = targetNamespace != null ? targetNamespace : Namespace.NO_NAMESPACE.getURI();
+        this.documentLocations = List.copyOf(documentLocations);
+        this.namespaces = namespaces;
         this.globalElementDeclarations = Collections.unmodifiableMap(new LinkedHashMap<>(globalElementDeclarations));
         this.elementDeclarations = List.copyOf(elementDeclarations);
-        LinkedHashMap<String, Set<XmlNamespace>> namespaces = new LinkedHashMap<>();
-        documentMap.values().stream()
-            .flatMap(xmlDocument -> xmlDocument.collectNamespaces().entrySet().stream())
-            .forEach(entry -> namespaces.computeIfAbsent(entry.getKey(), prefix -> new LinkedHashSet<>())
-                .addAll(entry.getValue()));
-        namespaces.replaceAll((prefix, prefixNamespaces) -> Collections.unmodifiableSet(prefixNamespaces));
-        this.namespaces = Collections.unmodifiableMap(namespaces);
     }
 
     /**
@@ -193,12 +194,12 @@ public class Xsd {
     }
 
     /**
-     * Returns the schema documents, starting with the root document.
+     * Returns the locations of the schema documents, starting with the root document.
      *
-     * @return the schema documents by their location, as written in the schema (e.g. in {@code xs:import})
+     * @return the locations, as written in the schema (e.g. in {@code xs:import/@schemaLocation})
      */
-    public Map<String, XmlDocument> getDocumentMap() {
-        return Collections.unmodifiableMap(documentMap);
+    public List<String> getDocumentLocations() {
+        return documentLocations;
     }
 
     /**
@@ -206,8 +207,8 @@ public class Xsd {
      *
      * @return the declared namespaces by prefix; a prefix can be bound to different namespaces in different documents
      */
-    public LinkedHashMap<String, LinkedHashSet<XmlNamespace>> collectNamespaces() {
-        LinkedHashMap<String, LinkedHashSet<XmlNamespace>> copy = new LinkedHashMap<>();
+    public LinkedHashMap<String, LinkedHashSet<Namespace>> collectNamespaces() {
+        LinkedHashMap<String, LinkedHashSet<Namespace>> copy = new LinkedHashMap<>();
         namespaces.forEach((prefix, prefixNamespaces) -> copy.put(prefix, new LinkedHashSet<>(prefixNamespaces)));
         return copy;
     }
@@ -218,7 +219,7 @@ public class Xsd {
      * @param prefix the prefix
      * @return the namespaces (unmodifiable), or null if no schema document declares the prefix
      */
-    public Set<XmlNamespace> collectNamespaces(String prefix) {
+    public Set<Namespace> collectNamespaces(String prefix) {
         return namespaces.get(prefix);
     }
 

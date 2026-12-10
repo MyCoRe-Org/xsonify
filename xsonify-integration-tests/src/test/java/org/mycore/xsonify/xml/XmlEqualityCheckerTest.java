@@ -1,15 +1,12 @@
 package org.mycore.xsonify.xml;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.io.StringReader;
 
-import javax.xml.parsers.ParserConfigurationException;
-
+import org.jdom2.Document;
+import org.jdom2.Element;
+import org.jdom2.input.SAXBuilder;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.xml.sax.SAXException;
 
 /**
  * Test cases for {@link XmlEqualityChecker}.
@@ -20,15 +17,15 @@ public class XmlEqualityCheckerTest {
      * Verifies that the {@code ignoreOrder} flag works as expected using nodes extracted from the test XML file.
      */
     @Test
-    public void ignoreOrder() throws ParserConfigurationException, SAXException, XmlException, IOException {
-        XmlSaxParser parser = new XmlSaxParser();
-        XmlDocument doc = parser.parse(XmlEqualityCheckerTest.class.getResource("/equalityCheckerTest.xml"));
+    public void ignoreOrder() throws Exception {
+        Element root = new SAXBuilder().build(XmlEqualityCheckerTest.class.getResource("/equalityCheckerTest.xml"))
+            .getRootElement();
 
-        XmlElement test1 = doc.queryFirstElement(XmlPath.of("/root/test1/a", new HashMap<>()));
-        XmlElement test2 = doc.queryFirstElement(XmlPath.of("/root/test2/a", new HashMap<>()));
-        XmlElement test3 = doc.queryFirstElement(XmlPath.of("/root/test3/a", new HashMap<>()));
-        XmlElement test4 = doc.queryFirstElement(XmlPath.of("/root/test4/a", new HashMap<>()));
-        XmlElement test5 = doc.queryFirstElement(XmlPath.of("/root/test5/a", new HashMap<>()));
+        Element test1 = root.getChild("test1").getChild("a");
+        Element test2 = root.getChild("test2").getChild("a");
+        Element test3 = root.getChild("test3").getChild("a");
+        Element test4 = root.getChild("test4").getChild("a");
+        Element test5 = root.getChild("test5").getChild("a");
 
         XmlEqualityChecker equalityChecker = new XmlEqualityChecker()
             .setIgnoreOrder(true);
@@ -46,12 +43,11 @@ public class XmlEqualityCheckerTest {
         String xml1 = "<root><a><child1/><child2/></a></root>";
         String xml2 = "<root><a><child2/><child1/></a></root>";
 
-        XmlSaxParser parser = new XmlSaxParser();
-        XmlDocument doc1 = parser.parse(new ByteArrayInputStream(xml1.getBytes(StandardCharsets.UTF_8)));
-        XmlDocument doc2 = parser.parse(new ByteArrayInputStream(xml2.getBytes(StandardCharsets.UTF_8)));
+        Document doc1 = parse(xml1);
+        Document doc2 = parse(xml2);
 
-        XmlElement e1 = doc1.getRoot();
-        XmlElement e2 = doc2.getRoot();
+        Element e1 = doc1.getRootElement();
+        Element e2 = doc2.getRootElement();
 
         // By default, order is significant.
         XmlEqualityChecker checker = new XmlEqualityChecker();
@@ -71,12 +67,11 @@ public class XmlEqualityCheckerTest {
         String xml1 = "<root>  some   text  </root>";
         String xml2 = "<root>some text</root>";
 
-        XmlSaxParser parser = new XmlSaxParser();
-        XmlDocument doc1 = parser.parse(new ByteArrayInputStream(xml1.getBytes(StandardCharsets.UTF_8)));
-        XmlDocument doc2 = parser.parse(new ByteArrayInputStream(xml2.getBytes(StandardCharsets.UTF_8)));
+        Document doc1 = parse(xml1);
+        Document doc2 = parse(xml2);
 
-        XmlElement e1 = doc1.getRoot();
-        XmlElement e2 = doc2.getRoot();
+        Element e1 = doc1.getRootElement();
+        Element e2 = doc2.getRootElement();
 
         // Without normalization, whitespace differences cause inequality.
         XmlEqualityChecker checker = new XmlEqualityChecker();
@@ -96,12 +91,11 @@ public class XmlEqualityCheckerTest {
         String xmlWithNamespace = "<root xmlns:ns=\"http://example.com\"><a><child>text</child></a></root>";
         String xmlWithoutNamespace = "<root><a><child>text</child></a></root>";
 
-        XmlSaxParser parser = new XmlSaxParser();
-        XmlDocument doc1 = parser.parse(new ByteArrayInputStream(xmlWithNamespace.getBytes(StandardCharsets.UTF_8)));
-        XmlDocument doc2 = parser.parse(new ByteArrayInputStream(xmlWithoutNamespace.getBytes(StandardCharsets.UTF_8)));
+        Document doc1 = parse(xmlWithNamespace);
+        Document doc2 = parse(xmlWithoutNamespace);
 
-        XmlElement e1 = doc1.getRoot();
-        XmlElement e2 = doc2.getRoot();
+        Element e1 = doc1.getRootElement();
+        Element e2 = doc2.getRootElement();
 
         // Without ignoring additional namespaces, the extra namespace makes the XML elements different.
         XmlEqualityChecker checker = new XmlEqualityChecker();
@@ -121,12 +115,11 @@ public class XmlEqualityCheckerTest {
         String xml1 = "<ns1:root xmlns:ns1=\"http://example.com\"><a>text</a></ns1:root>";
         String xml2 = "<ns2:root xmlns:ns2=\"http://example.com\"><a>text</a></ns2:root>";
 
-        XmlSaxParser parser = new XmlSaxParser();
-        XmlDocument doc1 = parser.parse(new ByteArrayInputStream(xml1.getBytes(StandardCharsets.UTF_8)));
-        XmlDocument doc2 = parser.parse(new ByteArrayInputStream(xml2.getBytes(StandardCharsets.UTF_8)));
+        Document doc1 = parse(xml1);
+        Document doc2 = parse(xml2);
 
-        XmlElement root1 = doc1.getRoot();
-        XmlElement root2 = doc2.getRoot();
+        Element root1 = doc1.getRootElement();
+        Element root2 = doc2.getRootElement();
 
         // Without ignoring the element prefix, the differing prefixes should result in inequality.
         XmlEqualityChecker checker = new XmlEqualityChecker();
@@ -146,12 +139,11 @@ public class XmlEqualityCheckerTest {
         String xml1 = "<root><a><child>value1</child></a></root>";
         String xml2 = "<root><a><child>value2</child></a></root>";
 
-        XmlSaxParser parser = new XmlSaxParser();
-        XmlDocument doc1 = parser.parse(new ByteArrayInputStream(xml1.getBytes(StandardCharsets.UTF_8)));
-        XmlDocument doc2 = parser.parse(new ByteArrayInputStream(xml2.getBytes(StandardCharsets.UTF_8)));
+        Document doc1 = parse(xml1);
+        Document doc2 = parse(xml2);
 
-        XmlElement e1 = doc1.getRoot();
-        XmlElement e2 = doc2.getRoot();
+        Element e1 = doc1.getRootElement();
+        Element e2 = doc2.getRootElement();
 
         // Use ignoreOrder flag so that order does not affect the result.
         XmlEqualityChecker checker = new XmlEqualityChecker().setIgnoreOrder(true);
@@ -162,4 +154,36 @@ public class XmlEqualityCheckerTest {
         // The difference description should contain the expected message.
         Assertions.assertTrue(result.getDifference().contains("XML Elements are not equal!"));
     }
+
+    /**
+     * Comments and whitespace-only text are not content, text around a comment is one text.
+     */
+    @Test
+    public void ignoresCommentsAndFormatting() throws Exception {
+        Element e1 = parse("<root>\n  <a>x<!-- c -->y</a>\n  <?pi data?>\n</root>").getRootElement();
+        Element e2 = parse("<root><a>xy</a></root>").getRootElement();
+
+        Assertions.assertTrue(new XmlEqualityChecker().equals(e1, e2));
+    }
+
+    @Test
+    public void distinguishesTextWithTheSameHash() {
+        Element expected = new Element("root").setText("Aa");
+        Element actual = new Element("root").setText("BB");
+
+        Assertions.assertFalse(new XmlEqualityChecker().equals(expected, actual));
+    }
+
+    @Test
+    public void comparesAttributeNamespacesEvenWhenThePrefixMatches() throws Exception {
+        Element expected = parse("<root xmlns:a='urn:expected' a:name='value'/>").getRootElement();
+        Element actual = parse("<root xmlns:a='urn:actual' a:name='value'/>").getRootElement();
+
+        Assertions.assertFalse(new XmlEqualityChecker().setIgnoreAdditionalNamespaces(true).equals(expected, actual));
+    }
+
+    private static Document parse(String xml) throws Exception {
+        return new SAXBuilder().build(new StringReader(xml));
+    }
+
 }
