@@ -2,9 +2,11 @@ package org.mycore.xsonify.serialize;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,10 +14,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.jdom2.Attribute;
 import org.jdom2.Content;
 import org.jdom2.Document;
 import org.jdom2.Element;
@@ -23,6 +27,7 @@ import org.jdom2.Namespace;
 import org.jdom2.Text;
 import org.jdom2.filter.Filters;
 import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
+import org.mycore.xsonify.serialize.SerializerSettings.EmptyValueHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 import org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
@@ -43,6 +48,7 @@ import org.mycore.xsonify.xml.XmlNamespaces;
 import org.mycore.xsonify.xml.XmlQualifiedName;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
+import org.mycore.xsonify.xsd.XsdChildOrder;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -258,6 +264,11 @@ public final class Json2XmlSerializer extends SerializerBase {
     private void serializeNode(String jsonKey, SerializationNode serializationNode, SerializationContext parentContext)
         throws SerializationException {
         JsonChild child = getChild(jsonKey, serializationNode, parentContext);
+        // null of an element which can't be nil: cleared, an empty element even if its type has empty content
+        boolean cleared = omitEmptyValues() && serializationNode.nil && child != null && !child.nillable();
+        if (cleared) {
+            serializationNode.nil = false;
+        }
         SerializationContext context = child != null
             ? context(parentContext, child.declaration(), child.nillable(), serializationNode)
             : context(parentContext, null, true, serializationNode);
@@ -265,6 +276,202 @@ public final class Json2XmlSerializer extends SerializerBase {
         context.setElement(new Element(name.local(), name.namespace()));
         parentContext.children().add(context);
         handleObject(context);
+        if (omitEmptyValues()) {
+            // the parent omits it, once all its children are known
+            context.empty = cleared || isEmpty(context);
+        }
+    }
+
+    private boolean omitEmptyValues() {
+        return settings().emptyValueHandling() == EmptyValueHandling.OMIT_OPTIONAL;
+    }
+
+    /**
+     * Checks if an element is empty, see {@link EmptyValueHandling#OMIT_OPTIONAL}: an element of a type with empty
+     * content, nil and content of xs:any are not. Its children are checked already: an empty child which is kept,
+     * e.g. because it is required, doesn't make the element non-empty. Mixed content written as a string has child
+     * elements without a context, which are content.
+     */
+    private boolean isEmpty(SerializationContext context) {
+        JsonType type = context.type();
+        if (context.jsonNode().nil || type == null || type.getContent() == JsonType.Content.EMPTY) {
+            return false;
+        }
+        Set<Element> emptyChildren = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (SerializationContext child : context.children()) {
+            if (!child.empty) {
+                return false;
+            }
+            emptyChildren.add(child.element());
+        }
+        Element element = context.element();
+        boolean noContent = element.getContent().stream()
+            .allMatch(content -> content instanceof Element child ? emptyChildren.contains(child)
+                : content instanceof Text text && text.getText().isEmpty());
+        return noContent && element.getAttributes().stream()
+            .allMatch(attribute -> isEmptyAttribute(context, attribute));
+    }
+
+    /**
+     * An attribute without content: its value is empty, it is {@code xsi:nil="false"}, which a form writes for an
+     * unchecked box, or it is the fixed value of a required attribute or of one json2xml restored
+     * ({@link FixedAttributeHandling#OMIT_IN_JSON}). An optional fixed attribute is a flag set in the JSON.
+     */
+    private boolean isEmptyAttribute(SerializationContext context, Attribute attribute) {
+        if (attribute.getValue().isEmpty() || isNotNil(attribute)) {
+            return true;
+        }
+        XmlExpandedName name = new XmlExpandedName(attribute.getName(), attribute.getNamespaceURI());
+        XsdAttributeDeclaration declaration = context.xsdElement().getAttribute(name);
+        if (declaration == null || !attribute.getValue().equals(declaration.getFixedValue())) {
+            return false;
+        }
+        if (declaration.isRequired()) {
+            return true;
+        }
+        JsonAttribute jsonAttribute = context.type().getAttribute(name);
+        return settings().fixedAttributeHandling() == FixedAttributeHandling.OMIT_IN_JSON
+            && jsonAttribute != null && jsonAttribute.omitted();
+    }
+
+    private static boolean isNotNil(Attribute attribute) {
+        return XmlNamespaces.XML_SCHEMA_INSTANCE_URI.equals(attribute.getNamespaceURI())
+            && "nil".equals(attribute.getName())
+            && List.of("false", "0").contains(attribute.getValue().strip());
+    }
+
+    /**
+     * Omits the empty children which can be left out, see {@link EmptyValueHandling#OMIT_OPTIONAL}. The empty children
+     * are left out, but the last one of a required name. If the remaining children can't be valid then, the fewest
+     * empty children which make them valid are kept, e.g. the selected element of each required choice, see
+     * {@link XsdChildOrder#selectValid}. They are selected of all empty children: with the order key, the required
+     * child may only fit at an earlier place.
+     * <p>
+     * Children are omitted after the order key is applied, which counts the empty ones. The children aren't sorted
+     * again then, so they must be valid in their order. Otherwise, they are sorted afterwards: the empty children are
+     * selected in the order they will be sorted into.
+     * </p>
+     * <p>
+     * If the validity can't be determined, the empty children are kept: without a child order (the content model is
+     * too large), or if the selection gives up and all children together are valid.
+     * </p>
+     *
+     * @param ordered whether the order key ordered the children
+     */
+    private static void omitEmptyChildren(SerializationContext context, boolean ordered) {
+        XsdElementDeclaration declaration = context.xsdElement();
+        if (declaration == null) {
+            return;
+        }
+        List<SerializationContext> children = context.children();
+        Set<SerializationContext> keep = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<XmlExpandedName> keptNames = new HashSet<>();
+        children.stream().filter(child -> !child.empty).forEach(child -> {
+            keep.add(child);
+            keptNames.add(nameOf(child));
+        });
+        for (SerializationContext child : children.reversed()) {
+            if (child.empty && declaration.isRequired(nameOf(child)) && keptNames.add(nameOf(child))) {
+                keep.add(child);
+            }
+        }
+        if (keep.size() == children.size()) {
+            return;
+        }
+        XsdChildOrder childOrder = declaration.getChildOrder();
+        if (childOrder == null) {
+            // an empty child could be needed, e.g. the selected element of a required choice
+            return;
+        }
+        if (!canBeValid(children, keep::contains, childOrder, ordered)) {
+            Set<SerializationContext> selected = selectFewest(children, child -> child.empty, childOrder, ordered);
+            if (selected == null) {
+                // fewer to select from
+                selected = selectFewest(children, child -> !keep.contains(child), childOrder, ordered);
+            }
+            if (selected != null) {
+                keep.clear();
+                keep.addAll(selected);
+            } else if (canBeValid(children, child -> true, childOrder, ordered)) {
+                // the selection gave up
+                return;
+            }
+        }
+        for (SerializationContext child : List.copyOf(children)) {
+            if (!keep.contains(child)) {
+                context.element().removeContent(child.element());
+                children.remove(child);
+            }
+        }
+    }
+
+    private static boolean canBeValid(List<SerializationContext> children, Predicate<SerializationContext> kept,
+        XsdChildOrder childOrder, boolean ordered) {
+        List<XmlExpandedName> names = names(children.stream().filter(kept).toList());
+        return ordered ? childOrder.isValid(names) : childOrder.canBeValid(names);
+    }
+
+    /**
+     * Selects the children to keep: the others, and the fewest optional ones which make them valid. Unless the
+     * children are ordered, they are tried in the order they would be sorted into, and then by their position in the
+     * content model, which finds a selection if all of them together have no valid order, e.g. both elements of a
+     * required choice.
+     *
+     * @return the children to keep, null if no selection is valid or the selection gives up
+     */
+    private static Set<SerializationContext> selectFewest(List<SerializationContext> children,
+        Predicate<SerializationContext> optional, XsdChildOrder childOrder, boolean ordered) {
+        List<List<SerializationContext>> sequences = new ArrayList<>();
+        if (ordered) {
+            sequences.add(children);
+        } else {
+            sequences.add(childOrder.toValidOrder(children, Json2XmlSerializer::nameOf));
+            sequences.add(children.stream()
+                .sorted(Comparator.comparingInt(child -> childOrder.getPosition(nameOf(child))))
+                .toList());
+        }
+        for (List<SerializationContext> sequence : sequences) {
+            BitSet optionalIndices = new BitSet();
+            for (int index = 0; index < sequence.size(); index++) {
+                if (optional.test(sequence.get(index))) {
+                    optionalIndices.set(index);
+                }
+            }
+            BitSet selected = childOrder.selectValid(names(sequence), optionalIndices);
+            if (selected != null) {
+                Set<SerializationContext> keep = Collections.newSetFromMap(new IdentityHashMap<>());
+                selected.stream().forEach(index -> keep.add(sequence.get(index)));
+                return keep;
+            }
+        }
+        return null;
+    }
+
+    private static XmlExpandedName nameOf(SerializationContext context) {
+        return new XmlExpandedName(context.element().getName(), context.element().getNamespaceURI());
+    }
+
+    private static List<XmlExpandedName> names(List<SerializationContext> contexts) {
+        return contexts.stream().map(Json2XmlSerializer::nameOf).toList();
+    }
+
+    /**
+     * Removes the attributes with an empty value which are optional, see {@link EmptyValueHandling#OMIT_OPTIONAL}.
+     * The xsi attributes aren't declared, and none of them allows an empty value, e.g. a cleared {@code xsi:nil}.
+     */
+    private static void omitEmptyAttributes(SerializationContext context) {
+        boolean declared = context.xsdElement() != null && context.type() != null;
+        context.element().getAttributes().removeIf(attribute -> {
+            if (!attribute.getValue().isEmpty()) {
+                return false;
+            }
+            if (XmlNamespaces.XML_SCHEMA_INSTANCE_URI.equals(attribute.getNamespaceURI())) {
+                return true;
+            }
+            XsdAttributeDeclaration declaration = declared ? context.xsdElement()
+                .getAttribute(new XmlExpandedName(attribute.getName(), attribute.getNamespaceURI())) : null;
+            return declaration != null && !declaration.isRequired();
+        });
     }
 
     /**
@@ -278,10 +485,16 @@ public final class Json2XmlSerializer extends SerializerBase {
      */
     private boolean isListValue(String jsonKey, ArrayNode jsonArray, boolean arrayItem,
         SerializationContext parentContext) throws SerializationException {
+        // a null item: an empty item of a list, unless all are null (repeated elements which are nil)
+        boolean value = false;
         for (JsonNode item : jsonArray) {
-            if (!item.isValueNode() || item.isNull()) {
+            if (!item.isValueNode()) {
                 return false;
             }
+            value |= !item.isNull();
+        }
+        if (!value && !jsonArray.isEmpty()) {
+            return false;
         }
         if (jsonArray.isEmpty() && !arrayItem && !hasChild(jsonKey, parentContext)) {
             return false;
@@ -303,14 +516,26 @@ public final class Json2XmlSerializer extends SerializerBase {
     }
 
     /**
-     * @return the text of a json value; the items of a list (an array) are separated by a space
+     * @return the text of a json value; the items of a list (an array) are separated by a space. null is no text,
+     * e.g. of a cleared attribute, and no item of a list.
      */
-    private static String toText(JsonNode jsonValue) {
+    private String toText(JsonNode jsonValue) {
+        if (jsonValue.isNull()) {
+            return "";
+        }
         if (!jsonValue.isArray()) {
             return jsonValue.asText();
         }
         List<String> items = new ArrayList<>();
-        jsonValue.forEach(item -> items.add(item.asText()));
+        jsonValue.forEach(item -> {
+            if (!item.isNull()) {
+                items.add(item.asText());
+            }
+        });
+        if (omitEmptyValues()) {
+            // a list has no empty items: whitespace separates them
+            items.removeIf(String::isEmpty);
+        }
         return String.join(" ", items);
     }
 
@@ -324,6 +549,10 @@ public final class Json2XmlSerializer extends SerializerBase {
     private void serializeMixedContent(JsonNode mixedContent, SerializationContext parentContext)
         throws SerializationException {
         Element parentElement = parentContext.element();
+        if (mixedContent.isNull()) {
+            // no content
+            return;
+        }
         if (mixedContent.isValueNode()) {
             String contentAsString = mixedContent.asText();
             try {
@@ -344,6 +573,9 @@ public final class Json2XmlSerializer extends SerializerBase {
         throws SerializationException {
         Element parentElement = parentContext.element();
         for (JsonNode mixedContent : mixedContentArray) {
+            if (mixedContent.isNull()) {
+                continue;
+            }
             if (mixedContent.isValueNode()) {
                 parentElement.addContent(new Text(mixedContent.asText()));
             } else if (mixedContent.isObject()) {
@@ -394,6 +626,9 @@ public final class Json2XmlSerializer extends SerializerBase {
         // namespaces & attributes & text
         handleAdditionalNamespaces(context);
         handleAttributes(context);
+        if (omitEmptyValues()) {
+            omitEmptyAttributes(context);
+        }
         if (context.jsonNode().nil) {
             // xs:any content has no declaration, so it may be nil
             if (!context.isNillable()) {
@@ -581,6 +816,31 @@ public final class Json2XmlSerializer extends SerializerBase {
         if (order != null) {
             sortChildren(context, sortByOrder(context.children(), order));
         }
+        if (omitEmptyValues()) {
+            omitEmptyChildren(context, order != null);
+        }
+        if (order == null && context.xsdElement() != null && context.xsdElement().getChildOrder() != null
+            && context.children().size() > 1) {
+            List<SerializationContext> sorted = sortBySchema(context.children(),
+                context.xsdElement().getChildOrder());
+            if (sorted != context.children()) {
+                sortChildren(context, sorted);
+            }
+        }
+    }
+
+    /**
+     * Without an order key, the children are grouped by name in JSON order. A client can add a key at any place,
+     * e.g. a form appends it, so the JSON order can be invalid in a sequence: then the children are brought into an
+     * order the content model allows, see {@link XsdChildOrder#toValidOrder}. A valid order is kept, e.g. of an
+     * unbounded choice. This also sorts a stored document whose children are in an invalid order, if xml2json didn't
+     * write the order key for it.
+     *
+     * @return the sorted children, or the given list if their order is kept
+     */
+    private static List<SerializationContext> sortBySchema(List<SerializationContext> children,
+        XsdChildOrder childOrder) {
+        return childOrder.toValidOrder(children, Json2XmlSerializer::nameOf);
     }
 
     /**
@@ -897,6 +1157,8 @@ public final class Json2XmlSerializer extends SerializerBase {
         private final SerializationNode serializationNode;
         private final List<SerializationContext> children;
         private Element element;
+        // set if empty values are omitted, see EmptyValueHandling#OMIT_OPTIONAL
+        private boolean empty;
 
         private SerializationContext(SerializationContext parentContext, XsdElementDeclaration xsdElement,
             JsonType type, boolean nillable, SerializationNode serializationNode) {

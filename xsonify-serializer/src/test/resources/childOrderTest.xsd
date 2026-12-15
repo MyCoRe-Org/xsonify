@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <!-- a sequence with an optional element in the middle -->
+  <xs:element name="sequence">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string" minOccurs="0"/>
+        <xs:element name="c" type="xs:string" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- a choice in a sequence: its elements share a position -->
+  <xs:element name="nested">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a" type="xs:string"/>
+        <xs:choice>
+          <xs:element name="b" type="xs:string"/>
+          <xs:element name="c" type="xs:string"/>
+        </xs:choice>
+        <xs:element name="d" type="xs:string" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- any order is valid -->
+  <xs:element name="unboundedChoice">
+    <xs:complexType>
+      <xs:choice maxOccurs="unbounded">
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string"/>
+        <xs:element name="c" type="xs:string"/>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- the order c, d, a, b is valid, but sorting by position would break it -->
+  <xs:element name="choiceOfSequences">
+    <xs:complexType>
+      <xs:choice maxOccurs="unbounded">
+        <xs:sequence>
+          <xs:element name="a" type="xs:string"/>
+          <xs:element name="b" type="xs:string"/>
+        </xs:sequence>
+        <xs:sequence>
+          <xs:element name="c" type="xs:string"/>
+          <xs:element name="d" type="xs:string"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

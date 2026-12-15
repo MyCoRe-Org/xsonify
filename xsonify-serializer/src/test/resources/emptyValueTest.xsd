@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="title" type="xs:string"/>
+        <xs:element name="note" type="xs:string" minOccurs="0"/>
+        <xs:element ref="name" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="wrapper" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element ref="name" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- empty content: the object is the element -->
+        <xs:element name="flag" minOccurs="0">
+          <xs:complexType>
+            <xs:attribute name="by" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="nilled" type="xs:string" nillable="true" minOccurs="0"/>
+        <xs:element name="abstract" minOccurs="0">
+          <xs:complexType mixed="true">
+            <xs:sequence>
+              <xs:element name="b" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- the order key -->
+        <xs:element name="items" minOccurs="0">
+          <xs:complexType>
+            <xs:choice maxOccurs="unbounded">
+              <xs:element name="a" type="xs:string"/>
+              <xs:element name="b" type="xs:string"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="keywords" minOccurs="0">
+          <xs:simpleType>
+            <xs:list itemType="xs:string"/>
+          </xs:simpleType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="lang" type="xs:string"/>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- a required choice -->
+  <xs:element name="choiceRoot">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:choice>
+          <xs:element name="x" type="xs:string"/>
+          <xs:element name="y" type="xs:string"/>
+        </xs:choice>
+        <xs:element name="z" type="xs:string" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- two required choices -->
+  <xs:element name="two">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:choice>
+          <xs:element name="a" type="xs:string"/>
+          <xs:element name="b" type="xs:string"/>
+        </xs:choice>
+        <xs:choice>
+          <xs:element name="c" type="xs:string"/>
+          <xs:element name="d" type="xs:string"/>
+        </xs:choice>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- a repeated sequence, for the order key -->
+  <xs:element name="pairs">
+    <xs:complexType>
+      <xs:sequence maxOccurs="unbounded">
+        <xs:element name="a" type="xs:string" maxOccurs="2"/>
+        <xs:element name="b" type="xs:string" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- an xs:all group with a required substitution group -->
+  <xs:element name="shape" abstract="true" type="xs:string"/>
+  <xs:element name="circle" substitutionGroup="shape" type="xs:string"/>
+
+  <xs:element name="allRoot">
+    <xs:complexType>
+      <xs:all>
+        <xs:element name="n" type="xs:string"/>
+        <xs:element ref="shape"/>
+      </xs:all>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- a required choice in a content model too large for a child order -->
+  <xs:element name="huge">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:choice>
+          <xs:element name="x" type="xs:string"/>
+          <xs:element name="y" type="xs:string"/>
+        </xs:choice>
+        <xs:sequence minOccurs="0" maxOccurs="30">
+          <xs:sequence maxOccurs="30">
+            <xs:sequence maxOccurs="30">
+              <xs:sequence maxOccurs="30">
+                <xs:element name="z" type="xs:string"/>
+              </xs:sequence>
+            </xs:sequence>
+          </xs:sequence>
+        </xs:sequence>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="forty">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a" type="xs:string" minOccurs="40" maxOccurs="40"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="name">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="namePart" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="type" type="xs:string"/>
+      <xs:attribute name="kind" type="xs:string" fixed="simple"/>
+      <xs:attribute name="id" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

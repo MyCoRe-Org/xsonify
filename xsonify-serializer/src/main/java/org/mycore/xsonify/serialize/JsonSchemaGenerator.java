@@ -26,6 +26,7 @@ import org.mycore.xsonify.serialize.internal.model.JsonType;
 import org.mycore.xsonify.serialize.internal.model.JsonType.TextForm;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xsd.Xsd;
+import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
 import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition;
 import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition.Facet;
@@ -77,6 +78,11 @@ public final class JsonSchemaGenerator {
      */
     public static final String SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 
+    /**
+     * The keyword of the XML Schema annotations, see {@link #withXsdAnnotations(boolean)}.
+     */
+    public static final String XSD_KEYWORD = "x-xsd";
+
     private static final JsonNodeFactory FACTORY = JsonNodeFactory.instance;
 
     // the length of these types isn't counted in characters
@@ -89,6 +95,8 @@ public final class JsonSchemaGenerator {
     private final JsonModel model;
 
     private final SerializerStyle style;
+
+    private final boolean xsdAnnotations;
 
     /**
      * Creates a generator with the default settings and style.
@@ -117,8 +125,7 @@ public final class JsonSchemaGenerator {
      * @param style    the style of the serializer
      */
     public JsonSchemaGenerator(Xsd xsd, SerializerSettings settings, SerializerStyle style) {
-        this.model = new JsonModel(xsd, settings);
-        this.style = Objects.requireNonNull(style);
+        this(new JsonModel(xsd, settings), Objects.requireNonNull(style), false);
     }
 
     /**
@@ -128,8 +135,32 @@ public final class JsonSchemaGenerator {
      * @param serializer the serializer, usually the {@link Xml2JsonSerializer} whose output is described
      */
     public JsonSchemaGenerator(SerializerBase serializer) {
-        this.model = serializer.model();
-        this.style = serializer.style();
+        this(serializer.model(), serializer.style(), false);
+    }
+
+    private JsonSchemaGenerator(JsonModel model, SerializerStyle style, boolean xsdAnnotations) {
+        this.model = model;
+        this.style = style;
+        this.xsdAnnotations = xsdAnnotations;
+    }
+
+    /**
+     * Returns a generator which annotates the schema of each element and attribute key with what it is in the XML
+     * schema, under the keyword {@value #XSD_KEYWORD}. A client can select its components by them, e.g. a form
+     * renderer for every element of a type: the names of the {@code $defs} aren't stable. Validators ignore unknown
+     * keywords, Ajv in strict mode needs the keyword to be added.
+     * <p>
+     * The annotation is an object: {@code element} or {@code attribute} with the expanded name
+     * ({@code {namespace}localName}), and {@code type} with the expanded name of a named type, e.g.
+     * {@code {"element": "{http://www.loc.gov/mods/v3}name", "type": "{http://www.loc.gov/mods/v3}nameDefinition"}}.
+     * The elements of mixed content converted to JSON aren't annotated.
+     * </p>
+     *
+     * @param annotate whether to annotate the schema
+     * @return a generator with the same schema, settings and style
+     */
+    public JsonSchemaGenerator withXsdAnnotations(boolean annotate) {
+        return new JsonSchemaGenerator(model, style, annotate);
     }
 
     /**
@@ -206,7 +237,7 @@ public final class JsonSchemaGenerator {
             schema.put("$schema", SCHEMA_DIALECT);
             List<ObjectNode> rootSchemas = new ArrayList<>();
             for (JsonRoot root : roots) {
-                ObjectNode rootObject = ref(rootDef(root.declaration()));
+                ObjectNode rootObject = annotateElement(ref(rootDef(root.declaration())), root.declaration());
                 if (settings().omitRootElement()) {
                     rootSchemas.add(rootObject);
                 } else {
@@ -316,7 +347,11 @@ public final class JsonSchemaGenerator {
                     properties.add(JsonKey.local(style().orderKey()), order);
                 }
                 for (JsonChild child : type.getChildren()) {
-                    properties.add(child.key(), childSchema(child));
+                    ObjectNode childSchema = childSchema(child);
+                    if (child.declaration() != null) {
+                        annotateElement(childSchema, child.declaration());
+                    }
+                    properties.add(child.key(), childSchema);
                     if (contentRequired && child.required() && child.key().fixedKey() != null) {
                         required.add(child.key().fixedKey());
                     }
@@ -389,6 +424,33 @@ public final class JsonSchemaGenerator {
             return typeSchema("string");
         }
 
+        /**
+         * Annotates the schema of an element key, see {@link #withXsdAnnotations(boolean)}.
+         */
+        private ObjectNode annotateElement(ObjectNode schema, XsdElementDeclaration declaration) {
+            return annotate(schema, "element", declaration.getName(), declaration.getTypeName());
+        }
+
+        /**
+         * Annotates the schema of an attribute key, see {@link #withXsdAnnotations(boolean)}.
+         */
+        private ObjectNode annotateAttribute(ObjectNode schema, XsdAttributeDeclaration declaration) {
+            XsdSimpleTypeDefinition type = declaration.getType();
+            return annotate(schema, "attribute", declaration.getName(), type != null ? type.getName() : null);
+        }
+
+        private ObjectNode annotate(ObjectNode schema, String kind, XmlExpandedName name, XmlExpandedName type) {
+            if (!xsdAnnotations) {
+                return schema;
+            }
+            ObjectNode annotation = schema.putObject(XSD_KEYWORD);
+            annotation.put(kind, name.toString());
+            if (type != null) {
+                annotation.put("type", type.toString());
+            }
+            return schema;
+        }
+
         private void addAttributes(ObjectVariant variant, KeyedSchemas properties, List<String> required) {
             JsonType type = variant.type();
             for (JsonAttribute attribute : type.getAttributes()) {
@@ -399,7 +461,7 @@ public final class JsonSchemaGenerator {
                     ? constSchema(attribute.declaration().getType(), attribute.primitive(),
                         attribute.declaration().getFixedValue())
                     : valueSchema(attribute.declaration().getType());
-                properties.addAttribute(attribute.key(), value);
+                properties.addAttribute(attribute.key(), annotateAttribute(value, attribute.declaration()));
                 if (attribute.required() && attribute.key().fixedKey() != null) {
                     required.add(style().attributePrefix() + attribute.key().fixedKey());
                 }
@@ -718,8 +780,30 @@ public final class JsonSchemaGenerator {
                     put(schema, "properties", keyPrefix + key.fixedKey(), value);
                 } else {
                     put(schema, "patternProperties", keyPattern(key, keyPrefix, excludedPrefixes), value);
+                    String schemaKey = schemaKey(key);
+                    if (schemaKey != null) {
+                        put(schema, "properties", keyPrefix + schemaKey, Generation.anyOf(keys.stream()
+                            .filter(other -> other.getKey().matches(schemaKey))
+                            .map(Map.Entry::getValue)
+                            .toList()));
+                    }
                 }
             }
+        }
+
+        /**
+         * A key with a prefix of the schema is written with the first prefix the schema documents bind to its
+         * namespace, unless the document uses another one (see {@link JsonKey.PrefixRule#SCHEMA}). A form, which
+         * writes the key without a document, uses that prefix: as a property, the key can be addressed, e.g. by the
+         * scope of a UI schema.
+         *
+         * @return the key with the first prefix of the schema, or null if the key isn't prefixed by the schema
+         */
+        private static String schemaKey(JsonKey key) {
+            if (key.prefixRule() != JsonKey.PrefixRule.SCHEMA || key.prefixes().isEmpty()) {
+                return null;
+            }
+            return key.prefixes().getFirst() + ":" + key.localName();
         }
 
         /**

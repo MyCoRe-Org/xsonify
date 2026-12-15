@@ -25,6 +25,8 @@ import static org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStra
  * @param additionalNamespaceDeclarationStrategy Specifies how to optimize namespaces declaration if the namespace information is omitted (namespaceHandling is set to OMIT)
  * @param xsAnyNamespaceStrategy                 Strategy for applying namespaces in 'xs:any' content if namespace declaration is omitted.
  * @param fixedAttributeHandling                 Defines handling for fixed attributes.
+ * @param emptyValueHandling                     Specifies whether json2xml writes empty values of optional elements
+ *                                               and attributes.
  */
 public record SerializerSettings(
     boolean omitRootElement,
@@ -37,7 +39,8 @@ public record SerializerSettings(
     MixedContentHandling mixedContentHandling,
     AdditionalNamespaceDeclarationStrategy additionalNamespaceDeclarationStrategy,
     XsAnyNamespaceStrategy xsAnyNamespaceStrategy,
-    FixedAttributeHandling fixedAttributeHandling) {
+    FixedAttributeHandling fixedAttributeHandling,
+    EmptyValueHandling emptyValueHandling) {
 
     /**
      * Determines if XML namespaces are represented in the JSON output. This does not affect namespace prefixes. See
@@ -238,6 +241,40 @@ public record SerializerSettings(
         OMIT_IN_JSON
     }
 
+    /**
+     * Defines how json2xml handles empty values: an empty string as the value of an element or attribute, an object
+     * without content, an array whose items are all empty. A form leaves them when a field is cleared, and they would
+     * write empty elements and attributes, which are often invalid. xml2json isn't affected.
+     */
+    public enum EmptyValueHandling {
+
+        /**
+         * Empty values are written: an empty element or attribute.
+         */
+        KEEP,
+
+        /**
+         * Empty values which can be left out aren't written. An element is empty if it has no text, only empty child
+         * elements, and no attribute with content: an attribute with an empty value, {@code xsi:nil="false"}, the
+         * fixed value of a required attribute or a fixed value json2xml restores
+         * ({@link FixedAttributeHandling#OMIT_IN_JSON}) isn't content.
+         * So emptiness propagates to the parents. {@code null} of an element which isn't nillable is a cleared,
+         * empty element, also if its type has empty content; of a nillable one it is still {@code xsi:nil}. Empty
+         * items of a list are dropped. (With both settings, {@code null} of an attribute or text is an empty value,
+         * and a {@code null} item of a list is no item.)
+         * <p>
+         * An optional attribute with an empty value is left out. An empty child element is left out, unless it is the
+         * last one of a required child, or the children can be valid with it, but not without it, e.g. the selected
+         * element of a required choice. If that can't be determined, e.g. for a content model too large to check,
+         * the empty child elements are kept. Never empty are: elements whose type has empty content (the object is
+         * the element) unless they are {@code null}, nil elements, and content of {@code xs:any}. The root element is
+         * always written.
+         * </p>
+         */
+        OMIT_OPTIONAL
+
+    }
+
     // Default values.
     public static final boolean DEFAULT_OMIT_ROOT_ELEMENT = true;
     public static final NamespaceDeclaration DEFAULT_NAMESPACE_HANDLING = ADD_IF_XS_ANY;
@@ -251,6 +288,7 @@ public record SerializerSettings(
         = MOVE_TO_COMMON_ANCESTOR;
     public static final XsAnyNamespaceStrategy DEFAULT_XS_ANY_NAMESPACE_STRATEGY = USE_EMPTY;
     public static final FixedAttributeHandling DEFAULT_FIXED_ATTRIBUTE_HANDLING = KEEP_ORIGINAL;
+    public static final EmptyValueHandling DEFAULT_EMPTY_VALUE_HANDLING = EmptyValueHandling.KEEP;
 
     /**
      * Constructs a new instance of {@code SerializerSettings} with default configuration values.
@@ -267,7 +305,8 @@ public record SerializerSettings(
             DEFAULT_MIXED_CONTENT_HANDLING,
             DEFAULT_ADDITIONAL_NAMESPACE_DECLARATION_STRATEGY,
             DEFAULT_XS_ANY_NAMESPACE_STRATEGY,
-            DEFAULT_FIXED_ATTRIBUTE_HANDLING);
+            DEFAULT_FIXED_ATTRIBUTE_HANDLING,
+            DEFAULT_EMPTY_VALUE_HANDLING);
     }
 
 }

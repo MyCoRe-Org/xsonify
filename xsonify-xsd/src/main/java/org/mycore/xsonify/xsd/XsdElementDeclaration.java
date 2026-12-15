@@ -7,6 +7,8 @@ import java.util.Set;
 import org.apache.xerces.xs.XSComplexTypeDefinition;
 import org.apache.xerces.xs.XSConstants;
 import org.apache.xerces.xs.XSElementDeclaration;
+import org.apache.xerces.xs.XSModel;
+import org.apache.xerces.xs.XSParticle;
 import org.apache.xerces.xs.XSSimpleTypeDefinition;
 import org.apache.xerces.xs.XSTypeDefinition;
 import org.mycore.xsonify.xml.XmlExpandedName;
@@ -16,7 +18,8 @@ import org.mycore.xsonify.xml.XmlExpandedName;
  * elements its content model allows, its attributes, and its simple content.
  * <p>
  * There is exactly one instance per declaration, so instances can be compared by identity. A reference to a global
- * element is the global declaration itself. All instances are created when the schema is loaded and are immutable.
+ * element is the global declaration itself. All instances are created when the schema is loaded and are immutable;
+ * only the child order is built on first use ({@link #getChildOrder()}), which is thread-safe.
  * </p>
  */
 public final class XsdElementDeclaration {
@@ -35,6 +38,15 @@ public final class XsdElementDeclaration {
     private Set<XmlExpandedName> requiredChildElements = Set.of();
 
     private boolean hasAny;
+
+    // the child order is built on first use: the schema and the content model until then, null for a simple type
+    private XSModel childOrderModel;
+
+    private XSParticle childOrderParticle;
+
+    private volatile boolean childOrderBuilt;
+
+    private XsdChildOrder childOrder;
 
     private List<XsdAttributeDeclaration> attributes = List.of();
 
@@ -56,6 +68,17 @@ public final class XsdElementDeclaration {
         this.repeatableChildElements = repeatableChildElements;
         this.requiredChildElements = requiredChildElements;
         this.hasAny = hasAny;
+    }
+
+    /**
+     * Sets what the child order is built from on first use, see {@link #getChildOrder()}.
+     *
+     * @param model    the schema
+     * @param particle the content model, null if the complex type has no child elements
+     */
+    void setChildOrderSource(XSModel model, XSParticle particle) {
+        this.childOrderModel = model;
+        this.childOrderParticle = particle;
     }
 
     void setAttributes(List<XsdAttributeDeclaration> attributes,
@@ -208,6 +231,35 @@ public final class XsdElementDeclaration {
      */
     public boolean hasAny() {
         return hasAny;
+    }
+
+    /**
+     * Returns the order the content model allows for the child elements. It is built on first use, which only json2xml
+     * needs, and kept.
+     *
+     * @return the order of the child elements, null if the element has a simple type or if the content model is too
+     * large for it (see {@link XsdChildOrder})
+     */
+    public XsdChildOrder getChildOrder() {
+        if (!childOrderBuilt) {
+            buildChildOrder();
+        }
+        return childOrder;
+    }
+
+    private synchronized void buildChildOrder() {
+        if (childOrderBuilt) {
+            return;
+        }
+        if (childOrderModel != null) {
+            // the declarations share the Xerces model, which isn't meant for concurrent use: one build at a time
+            synchronized (childOrderModel) {
+                childOrder = XsdChildOrder.of(childOrderModel, childOrderParticle);
+            }
+        }
+        childOrderModel = null;
+        childOrderParticle = null;
+        childOrderBuilt = true;
     }
 
     /**

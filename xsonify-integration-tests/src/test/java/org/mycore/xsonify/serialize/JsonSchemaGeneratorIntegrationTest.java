@@ -6,11 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import org.jdom2.Document;
 import org.jdom2.input.SAXBuilder;
@@ -27,6 +29,7 @@ import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -161,6 +164,97 @@ public class JsonSchemaGeneratorIntegrationTest {
         JsonSchemaCheck.xml2json(xsd, change(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .namespaceHandling(NamespaceDeclaration.ADD)), xml);
+    }
+
+    /**
+     * With the default settings, a form can address every key of the JSON Schema as a property (e.g. by the scope of a
+     * UI schema), and every key has one shape: no alternatives, except in mixed content. A key with a prefix of the
+     * schema ({@code @xlink:type}, which keeps its prefix next to {@code @type}) is a property with that prefix.
+     */
+    @Test
+    public void addressableKeys() throws Exception {
+        for (String resource : List.of("/xml/mods-simple.xml", "/xml/jportal_jpjournal_00000109.xml",
+            "/xml/bibthk_mods_00005057.xml")) {
+            Document xml = load(resource);
+            Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+            ObjectNode schema = new JsonSchemaGenerator(xsd).generate(
+                new XmlExpandedName(xml.getRootElement().getName(), xml.getRootElement().getNamespaceURI()));
+            List<String> problems = new ArrayList<>();
+            checkAddressable(schema, "#", problems);
+            assertEquals(List.of(), problems, resource);
+        }
+    }
+
+    private static void checkAddressable(JsonNode node, String path, List<String> problems) {
+        if (node.isArray()) {
+            for (int i = 0; i < node.size(); i++) {
+                checkAddressable(node.get(i), path + "/" + i, problems);
+            }
+            return;
+        }
+        if (!node.isObject()) {
+            return;
+        }
+        if (node.has("anyOf") && !path.contains("/$content")) {
+            problems.add("alternatives at " + path);
+        }
+        JsonNode patternProperties = node.get("patternProperties");
+        if (patternProperties != null) {
+            for (Map.Entry<String, JsonNode> patternEntry : patternProperties.properties()) {
+                String pattern = patternEntry.getKey();
+                // xsi attributes have the prefix of the document, a form doesn't write them
+                if (pattern.contains("schemaLocation") || pattern.contains("noNamespaceSchemaLocation")) {
+                    continue;
+                }
+                Pattern regex = Pattern.compile(pattern);
+                JsonNode properties = node.get("properties");
+                boolean addressable = properties != null && properties.properties().stream()
+                    .anyMatch(property -> regex.matcher(property.getKey()).matches());
+                if (!addressable) {
+                    problems.add("only a pattern at " + path + ": " + pattern);
+                }
+            }
+        }
+        node.properties().forEach(entry -> checkAddressable(entry.getValue(), path + "/" + entry.getKey(), problems));
+    }
+
+    @Test
+    public void xsdAnnotations() throws Exception {
+        Document xml = load("/xml/jportal_jpjournal_00000109.xml");
+        Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+        SerializerSettings settings = new SerializerSettings();
+        JsonSchemaGenerator generator = new JsonSchemaGenerator(xsd, settings);
+        XmlExpandedName root = new XmlExpandedName("mycoreobject", "");
+        assertFalse(generator.generate(root).toString().contains(JsonSchemaGenerator.XSD_KEYWORD));
+
+        ObjectNode schema = generator.withXsdAnnotations(true).generate(root);
+        // the root, an element of a named type
+        assertEquals("mycoreobject", schema.at("/x-xsd/element").asText());
+        assertEquals("MCRObject", schema.at("/x-xsd/type").asText());
+        JsonNode rootDef = schema.at(schema.get("$ref").asText().substring(1));
+        assertEquals("structure", rootDef.at("/properties/structure/x-xsd/element").asText());
+        assertEquals("MCRObjectStructure", rootDef.at("/properties/structure/x-xsd/type").asText());
+        // an element of an anonymous type
+        assertTrue(schema.at("/$defs").properties().stream()
+            .map(Map.Entry::getValue)
+            .flatMap(def -> def.at("/properties").properties().stream())
+            .map(Map.Entry::getValue)
+            .anyMatch(property -> property.at("/x-xsd/element").isTextual()
+                && property.at("/x-xsd/type").isMissingNode()));
+        // an attribute of a built-in type
+        assertEquals("ID", rootDef.at("/properties/@ID/x-xsd/attribute").asText());
+        assertEquals("{http://www.w3.org/2001/XMLSchema}string", rootDef.at("/properties/@ID/x-xsd/type").asText());
+        // a qualified attribute and its named type
+        JsonNode child = schema.at("/$defs").properties().stream()
+            .map(Map.Entry::getValue)
+            .filter(def -> def.at("/properties/@xlink:type").isObject())
+            .findFirst().orElseThrow();
+        assertEquals("{http://www.w3.org/1999/xlink}type",
+            child.at("/properties/@xlink:type/x-xsd/attribute").asText());
+
+        // annotations don't change what is valid
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        assertEquals(List.of(), JsonSchemaCheck.validate(schema, json));
     }
 
     private static void assertInvalid(ObjectNode schema, ObjectNode json, Consumer<ObjectNode> change) {

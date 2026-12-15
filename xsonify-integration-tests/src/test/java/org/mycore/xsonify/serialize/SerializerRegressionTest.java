@@ -374,7 +374,8 @@ public class SerializerRegressionTest {
             SerializerSettings.DEFAULT_MIXED_CONTENT_HANDLING,
             SerializerSettings.DEFAULT_ADDITIONAL_NAMESPACE_DECLARATION_STRATEGY,
             SerializerSettings.DEFAULT_XS_ANY_NAMESPACE_STRATEGY,
-            SerializerSettings.DEFAULT_FIXED_ATTRIBUTE_HANDLING);
+            SerializerSettings.DEFAULT_FIXED_ATTRIBUTE_HANDLING,
+            SerializerSettings.DEFAULT_EMPTY_VALUE_HANDLING);
 
         ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,

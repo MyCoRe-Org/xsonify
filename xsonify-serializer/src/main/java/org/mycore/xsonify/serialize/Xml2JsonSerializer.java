@@ -372,6 +372,11 @@ public final class Xml2JsonSerializer extends SerializerBase {
      * twice, apart. An invalid document can repeat a child the type doesn't allow to repeat; its order is written
      * nevertheless, so it isn't lost.
      * </p>
+     * <p>
+     * Without the key, json2xml brings the children into an order the content model allows if their order is invalid
+     * (see {@link org.mycore.xsonify.xsd.XsdChildOrder#toValidOrder}). The order of an invalid document which needs no
+     * key, e.g. {@code <c/><a/>} in a sequence of {@code a} and {@code c}, therefore isn't kept by a round trip.
+     * </p>
      *
      * @return the names of the children in document order, or null if the grouping retains the order
      */

@@ -7,6 +7,7 @@ import static org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
 import static org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
 
 import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
+import org.mycore.xsonify.serialize.SerializerSettings.EmptyValueHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 import org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStrategy;
 
@@ -43,6 +44,7 @@ public class SerializerSettingsBuilder {
     private AdditionalNamespaceDeclarationStrategy additionalNamespaceDeclarationStrategy;
     private XsAnyNamespaceStrategy xsAnyNamespaceStrategy;
     private FixedAttributeHandling fixedAttributeHandling;
+    private EmptyValueHandling emptyValueHandling;
 
     /**
      * Constructs a new {@code SerializerSettingsBuilder} with default values.
@@ -78,6 +80,7 @@ public class SerializerSettingsBuilder {
         this.additionalNamespaceDeclarationStrategy = settings.additionalNamespaceDeclarationStrategy();
         this.xsAnyNamespaceStrategy = settings.xsAnyNamespaceStrategy();
         this.fixedAttributeHandling = settings.fixedAttributeHandling();
+        this.emptyValueHandling = settings.emptyValueHandling();
         return this;
     }
 
@@ -137,6 +140,11 @@ public class SerializerSettingsBuilder {
         return this;
     }
 
+    public SerializerSettingsBuilder emptyValueHandling(EmptyValueHandling handling) {
+        this.emptyValueHandling = handling;
+        return this;
+    }
+
     /**
      * Builds and returns a {@link SerializerSettings} instance with the current configuration.
      *
@@ -145,7 +153,8 @@ public class SerializerSettingsBuilder {
     public SerializerSettings build() {
         return new SerializerSettings(omitRootElement, namespaceDeclaration, normalizeText, elementPrefixHandling,
             attributePrefixHandling, jsonStructure, plainTextHandling, mixedContentHandling,
-            additionalNamespaceDeclarationStrategy, xsAnyNamespaceStrategy, fixedAttributeHandling);
+            additionalNamespaceDeclarationStrategy, xsAnyNamespaceStrategy, fixedAttributeHandling,
+            emptyValueHandling);
     }
 
 }

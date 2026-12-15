@@ -103,6 +103,7 @@ final class XsdModelBuilder {
             ? requiredChildElements(complexType.getParticle()) : Set.of();
         declaration.setContent(childElements, Map.copyOf(childIndex), Set.copyOf(content.repeatable),
             Set.copyOf(required), content.hasAny);
+        declaration.setChildOrderSource(model, complexType.getParticle());
 
         // attributes
         List<XsdAttributeDeclaration> attributes = new ArrayList<>();
