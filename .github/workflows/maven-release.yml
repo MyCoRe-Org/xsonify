@@ -21,7 +21,7 @@ jobs:
   release:
     uses: MyCoRe-Org/github-workflows/.github/workflows/maven-release.yml@v1
     with:
-      java-version: '21'
+      java-version: '25'
       release-version: ${{ inputs.releaseVersion }}
       development-version: ${{ inputs.developmentVersion }}
       dependency-property: ''
