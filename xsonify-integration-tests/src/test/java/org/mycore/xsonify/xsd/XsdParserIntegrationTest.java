@@ -3,6 +3,7 @@ package org.mycore.xsonify.xsd;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import java.net.URI;
 import java.net.URL;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jdom2.Namespace;
 import org.junit.jupiter.api.Test;
@@ -54,6 +56,23 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
         assertNotNull(xsd.getGlobalElementDeclaration(name("root", "")));
         assertFalse(xsd.collectNamespaces().containsKey("p"));
         assertEquals(XS, xsd.collectNamespaces("xs").iterator().next().getURI());
+    }
+
+    @Test
+    public void prefixesByNamespace() throws Exception {
+        String schema = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:a" xmlns:a="urn:a" xmlns:b="urn:a"
+                       xmlns:c="urn:c" targetNamespace="urn:a">
+              <xs:element name="root" type="xs:string"/>
+            </xs:schema>""";
+        XsdParser parser = new XsdParser((publicId, systemId) -> new InputSource(new StringReader(schema)));
+        Xsd xsd = parser.parse("schema.xsd");
+
+        // in the order of declaration, without the default namespace
+        assertEquals(List.of("a", "b"), List.copyOf(xsd.getPrefixes("urn:a")));
+        assertEquals(Set.of("c"), xsd.getPrefixes("urn:c"));
+        assertEquals(Set.of("xs"), xsd.getPrefixes(XS));
+        assertNull(xsd.getPrefixes("urn:unknown"));
     }
 
     @Test
@@ -275,6 +294,30 @@ public class XsdParserIntegrationTest extends XsdBaseTest {
 
         XsdElementDeclaration name = path(xsd, "/mods:mods/mods:name", mods);
         assertNotNull(name.getAttribute(name("href", "http://www.w3.org/1999/xlink")));
+
+        // the unbounded choice of modsGroup: nothing is required
+        XsdElementDeclaration modsRoot = global(xsd, "mods", mods);
+        assertTrue(modsRoot.getChildElements().stream().noneMatch(child -> modsRoot.isRequired(child.getName())));
+        assertEquals(new XmlExpandedName("modsDefinition", mods), modsRoot.getTypeName());
+    }
+
+    @Test
+    public void mycoreobject() throws Exception {
+        Xsd xsd = getXsd("datamodel-mods.xsd");
+        XsdElementDeclaration mycoreobject = global(xsd, "mycoreobject", "");
+        // xs:all
+        assertTrue(mycoreobject.isRequired(name("metadata", "")));
+        assertFalse(mycoreobject.isRequired(name("structure", "")));
+        assertTrue(mycoreobject.getAttribute(name("ID", "")).isRequired());
+        assertFalse(mycoreobject.getAttribute(name("label", "")).isRequired());
+
+        XsdElementDeclaration modsContainer = xsd.resolveDeclarationPath(
+            XmlPath.of("/mycoreobject/metadata/def.modsContainer")).getLast();
+        assertTrue(modsContainer.isRequired(name("modsContainer", "")));
+        XsdAttributeDeclaration modsClass = modsContainer.getAttribute(name("class", ""));
+        assertTrue(modsClass.isRequired());
+        assertEquals("MCRMetaXML", modsClass.getFixedValue());
+        assertFalse(modsContainer.getAttribute(name("heritable", "")).isRequired());
     }
 
     private static XsdElementDeclaration global(Xsd xsd, String localName, String uri) {

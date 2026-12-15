@@ -49,7 +49,7 @@ public class SerializerRegressionTest {
               <flag> false </flag>
             </root>""");
 
-        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, xml);
 
         assertEquals("[true,false,true,false]", json.get("flag").toString());
         assertTrue(json.get("@enabled").isBoolean());
@@ -69,7 +69,7 @@ public class SerializerRegressionTest {
               <double>1.5</double>
             </root>""");
 
-        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, xml);
 
         assertEquals("[\"INF\",\"-INF\",1.5]", json.get("double").toString());
         assertEquals("NaN", json.get("@factor").textValue());
@@ -92,7 +92,7 @@ public class SerializerRegressionTest {
             </root>""");
 
         // xs:any content without namespace needs no namespace declaration in json (same json as in 1.1)
-        String json = new Xml2JsonSerializer(xsd).serialize(xml).toString();
+        String json = JsonSchemaCheck.xml2json(xsd, xml).toString();
         assertFalse(json.contains("@xmlns"), json);
 
         for (SerializerSettings.PlainTextHandling plainTextHandling : SerializerSettings.PlainTextHandling.values()) {
@@ -110,7 +110,7 @@ public class SerializerRegressionTest {
             <anyTest xmlns="https://test.com/v1">
               <p:box xmlns:p="urn:box" xmlns=""><item/></p:box>
             </anyTest>""");
-        ObjectNode json = new Xml2JsonSerializer(schema).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(schema, xml);
         Json2XmlSerializer serializer = new Json2XmlSerializer(schema,
             Json2XmlSerializer.Options.withRootName(
                 new XmlName("anyTest", Namespace.getNamespace("https://test.com/v1")), List.of()));
@@ -150,7 +150,7 @@ public class SerializerRegressionTest {
         SerializerSettings settings = new SerializerSettingsBuilder()
             .elementPrefixHandling(SerializerSettings.PrefixHandling.RETAIN_ORIGINAL)
             .build();
-        ObjectNode json = new Xml2JsonSerializer(schema, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
         Json2XmlSerializer serializer = new Json2XmlSerializer(schema, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.getNamespace("urn:doc")), List.of()));
 
@@ -172,7 +172,7 @@ public class SerializerRegressionTest {
             .namespaceHandling(SerializerSettings.NamespaceDeclaration.ADD)
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
-        ObjectNode json = new Xml2JsonSerializer(schema, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
         Json2XmlSerializer serializer = new Json2XmlSerializer(schema, settings,
             Json2XmlSerializer.Options.withRootName(XmlName.of(xml.getRootElement()), List.of()));
 
@@ -194,7 +194,7 @@ public class SerializerRegressionTest {
         SerializerSettings settings = new SerializerSettingsBuilder()
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
-        ObjectNode json = new Xml2JsonSerializer(schema, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
         Json2XmlSerializer serializer = new Json2XmlSerializer(schema, settings,
             Json2XmlSerializer.Options.withRootName(XmlName.of(xml.getRootElement()), List.of()));
 
@@ -215,7 +215,7 @@ public class SerializerRegressionTest {
         SerializerSettings settings = new SerializerSettingsBuilder()
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
-        ObjectNode json = new Xml2JsonSerializer(schema, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
         Json2XmlSerializer serializer = new Json2XmlSerializer(schema, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.getNamespace("urn:root")), List.of()));
 
@@ -237,7 +237,7 @@ public class SerializerRegressionTest {
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .additionalNamespaceDeclarationStrategy(SerializerSettings.AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)
             .build();
-        ObjectNode json = new Xml2JsonSerializer(schema, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
         Json2XmlSerializer serializer = new Json2XmlSerializer(schema, settings,
             Json2XmlSerializer.Options.withRootName(XmlName.of(xml.getRootElement()), List.of()));
 
@@ -261,7 +261,7 @@ public class SerializerRegressionTest {
               </subject>
             </root>""");
 
-        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, xml);
 
         assertEquals("""
             {"$order":["topic","geographic","topic"],"topic":["a","c"],"geographic":["b"]}""",
@@ -288,25 +288,11 @@ public class SerializerRegressionTest {
               </subject>
             </root>""");
 
-        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, xml);
 
         assertEquals("""
             {"topic":["a","c"],"geographic":["b"]}""", json.get("subject").toString());
         assertRoundTrip(xml, new SerializerSettings());
-    }
-
-    /**
-     * xsonify 1.1 wrote the position of each element in its parent. Such json is still read.
-     */
-    @Test
-    public void indexOfXsonify11() throws Exception {
-        String json = """
-            {"subject":{
-              "topic":[{"$":"a","$index":0},{"$":"c","$index":2}],
-              "geographic":{"$":"b","$index":1}
-            }}""";
-
-        assertJson2Xml(json, "<root><subject><topic>a</topic><geographic>b</geographic><topic>c</topic></subject></root>");
     }
 
     /**
@@ -342,14 +328,14 @@ public class SerializerRegressionTest {
               </range>
             </root>""");
 
-        ObjectNode json = new Xml2JsonSerializer(xsd).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, xml);
 
         assertEquals("[1,5]", json.get("range").get("value").toString());
         assertRoundTrip(xml, new SerializerSettings());
 
         // the json shape doesn't depend on the number of occurrences
         Document single = parse("<root><range><value>1</value><unit>m</unit></range></root>");
-        assertEquals("[1]", new Xml2JsonSerializer(xsd).serialize(single).get("range").get("value").toString());
+        assertEquals("[1]", JsonSchemaCheck.xml2json(xsd, single).get("range").get("value").toString());
     }
 
     private static void assertJson2Xml(String json, String expectedXml) throws Exception {
@@ -390,7 +376,7 @@ public class SerializerRegressionTest {
             SerializerSettings.DEFAULT_XS_ANY_NAMESPACE_STRATEGY,
             SerializerSettings.DEFAULT_FIXED_ATTRIBUTE_HANDLING);
 
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.NO_NAMESPACE), List.of()));
         String written = new XMLOutputter(Format.getRawFormat().setLineSeparator(LineSeparator.NONE))
@@ -414,7 +400,7 @@ public class SerializerRegressionTest {
     }
 
     private static void assertRoundTrip(Document xml, SerializerSettings settings) throws Exception {
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
 
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.NO_NAMESPACE), List.of()));

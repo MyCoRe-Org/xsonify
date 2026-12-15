@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="color">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="red"/>
+      <xs:enumeration value="green"/>
+      <xs:enumeration value="blue"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- inherits the enumeration -->
+  <xs:simpleType name="shortColor">
+    <xs:restriction base="color">
+      <xs:maxLength value="4"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- restricts the enumeration -->
+  <xs:simpleType name="warmColor">
+    <xs:restriction base="color">
+      <xs:enumeration value="red"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="percent">
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- inherits minInclusive, overrides maxInclusive -->
+  <xs:simpleType name="smallPercent">
+    <xs:restriction base="percent">
+      <xs:maxInclusive value="10"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="positiveDecimal">
+    <xs:restriction base="xs:decimal">
+      <xs:minExclusive value="0"/>
+      <xs:maxExclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="rating">
+    <xs:restriction base="xs:decimal">
+      <xs:enumeration value="01.50"/>
+      <xs:enumeration value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="code">
+    <xs:restriction base="xs:string">
+      <xs:length value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="colors">
+    <xs:list itemType="color"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="twoColors">
+    <xs:restriction base="colors">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="color" type="color"/>
+        <xs:element name="shortColor" type="shortColor"/>
+        <xs:element name="warmColor" type="warmColor"/>
+        <xs:element name="percent" type="percent"/>
+        <xs:element name="smallPercent" type="smallPercent"/>
+        <xs:element name="positiveDecimal" type="positiveDecimal"/>
+        <xs:element name="rating" type="rating"/>
+        <xs:element name="code" type="code"/>
+        <xs:element name="twoColors" type="twoColors"/>
+        <xs:element name="byte" type="xs:byte"/>
+        <xs:element name="string" type="xs:string"/>
+        <xs:element name="anonymous">
+          <xs:simpleType>
+            <xs:restriction base="xs:string">
+              <xs:enumeration value="x"/>
+            </xs:restriction>
+          </xs:simpleType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="unit" type="percent"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

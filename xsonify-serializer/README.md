@@ -4,15 +4,21 @@ The xsonify Serializer Module provides functionality to convert between XML and 
 Definition (XSD). It ensures that the serialization and deserialization processes adhere to the rules and structures
 defined in the XSD, preserving data integrity and facilitating data interchange between systems.
 
+JSON is represented with [Jackson](https://github.com/FasterXML/jackson) 2 (`com.fasterxml.jackson.databind`), e.g.
+the serializers read and return an `ObjectNode`. These types are part of the API, so xsonify 2.x stays on Jackson 2.
+Jackson 3 moved to other packages (`tools.jackson`); moving to it would be a new major version of xsonify.
+
 ## Table of Contents
 
 - [Usage](#usage)
     - [XML to JSON Serialization](#xml-to-json-serialization)
     - [JSON to XML Serialization](#json-to-xml-serialization)
+    - [JSON Schema](#json-schema)
 - [Configuration](#configuration)
     - [SerializerSettings](#serializersettings)
     - [SerializerStyle](#serializerstyle)
 - [Data Types](#data-types)
+- [Migrating to 2.0](#migrating-to-20)
 
 ## Usage
 
@@ -44,12 +50,14 @@ System.out.println(serializedJson.toPrettyString());
 ### JSON to XML Serialization
 
 The default settings omit the root name from JSON. Configure the root and any default namespace bindings when creating
-the serializer. Use the same settings and style in both directions.
+the serializer. Use the same settings and style in both directions: create the serializer from the other one, so it
+shares its schema, settings and style.
 
 ```java
-SerializerStyle style = new SerializerStyle();
 XmlName rootName = XmlName.of(xmlDocument.getRootElement());
 Json2XmlSerializer.Options options = Json2XmlSerializer.Options.withRootName(rootName, List.of());
+Json2XmlSerializer json2xmlSerializer = new Json2XmlSerializer(xml2jsonSerializer, options);
+// or with schema, settings and style
 Json2XmlSerializer json2xmlSerializer = new Json2XmlSerializer(xsd, settings, style, options);
 
 Document serializedXml = json2xmlSerializer.serialize(serializedJson);
@@ -62,6 +70,37 @@ The namespace list is copied. A configured serializer can be shared across threa
 
 When migrating from the setter API, pass the former `setRootName` or `setRootLocalName` argument to the corresponding
 option factory and pass the former `setNamespaces` or `addNamespace` values as the namespace list.
+
+### JSON Schema
+
+`JsonSchemaGenerator` generates a [JSON Schema](https://json-schema.org/) (draft 2020-12) of the JSON XML to JSON
+writes. Create it from the serializer whose output it describes, so both use the same schema, settings and style:
+
+```java
+JsonSchemaGenerator generator = new JsonSchemaGenerator(xml2jsonSerializer);
+// documents with any root element of the schema
+ObjectNode jsonSchema = generator.generate();
+// documents with a given root element
+ObjectNode modsSchema = generator.generate(new XmlExpandedName("mods", "http://www.loc.gov/mods/v3"));
+```
+
+Types used more than once are defined under `$defs`, recursive types are referenced with `$ref`. The names of the
+definitions can change when the XML schema changes, so don't reference them from outside the generated schema. The
+schema checks keys, single values and arrays, required keys, JSON types, enumerations, fixed values, ranges and
+lengths.
+
+The JSON Schema describes the output of XML to JSON for valid documents, not everything JSON to XML accepts: JSON to
+XML is more lenient, e.g. it finds an element by its local name whether the key has a prefix or not. Some parts are
+checked loosely or not at all:
+
+- parts which depend on the document: keys with the prefix the document uses, a value which is single or an array
+  (`SINGLE_OR_ARRAY`), a value which is plain or an object (`SIMPLIFY_IF_POSSIBLE`), namespace declarations and the
+  order key,
+- content of `xs:any` and attributes of `xs:anyAttribute`,
+- patterns (`xs:pattern`),
+- enumerations and lengths are checked against the string as written, not after the `xs:whiteSpace` facet of the type.
+
+See the Javadoc of `JsonSchemaGenerator` for the details.
 
 ## Configuration
 
@@ -137,7 +176,6 @@ SerializerStyle defines stylistic aspects of the JSON output, such as prefixes a
 - **textKey:** Key used for text content (default is "$").
 - **mixedContentKey:** Key used for mixed content (default is "$content").
 - **mixedContentElementNameKey:** Key for element names in mixed content (default is "$name").
-- **indexKey:** Key for element positions, only read for json written by xsonify 1.1 (default is "$index").
 - **orderKey:** Key for the names of the child elements in document order (default is "$order").
   Children are grouped by name in json. If the grouping changes their order, the parent gets this key, so the
   original order can be restored:
@@ -152,7 +190,6 @@ SerializerStyle style = new SerializerStyle(
     "_text",  // textKey
     "_content", // mixedContentKey
     "_element", // mixedContentElementNameKey
-    "_idx",    // indexKey
     "_order"   // orderKey
 );
 ```
@@ -170,3 +207,30 @@ change the text while the value stays the same for the schema:
 
 Values without a JSON representation, like `INF`, `-INF` and `NaN` of `xs:double`, or values that don't match their
 type, are kept as JSON strings.
+
+The value of a list type (`xs:list`, `xs:NMTOKENS`, `xs:IDREFS`, ...) is a JSON array of its items, each typed like
+a single value: `<sizes values="1 2 3"/>` becomes `"@values": [1, 2, 3]`. JSON to XML separates the items by a space.
+A union type with a list member is a JSON string.
+
+An element with `xsi:nil="true"` and no other attribute is `null`: `<measure xsi:nil="true"/>` becomes
+`"measure": null`, and JSON to XML writes `null` back as `xsi:nil="true"`. If the element has other attributes, it is
+an object with `"@xsi:nil": true`. JSON to XML rejects `null` for an element that is not nillable; content of `xs:any`
+has no declaration and may always be `null`. If the JSON has to keep a namespace declaration of the element, for
+example on the topmost element of `xs:any` content, it is an object as well.
+
+## Migrating to 2.0
+
+- The package `org.mycore.xsonify.serialize.detector` was removed: `XsdJsonPrimitiveDetector`,
+  `XsdPrefixConflictDetector` and `XsdDetectorException`. The serializers and the JSON Schema generator share one
+  description of the JSON instead, in `org.mycore.xsonify.serialize.internal.model`. That package isn't API, also
+  when xsonify is used on the class path. To share the description, create a serializer or the generator from
+  another one, e.g. `new Json2XmlSerializer(xml2jsonSerializer, options)` or
+  `new JsonSchemaGenerator(xml2jsonSerializer)`.
+- `SerializerBase` is sealed: its only subclasses are `Xml2JsonSerializer` and `Json2XmlSerializer`, which are both
+  final. Its constructors and the methods `settings()` and `style()` are no longer accessible outside the package.
+- JSON written by xsonify 1.x isn't supported: convert the XML again with 2.0. The `$index` key of 1.1 is no longer
+  read, and an array of strings for a repeatable list-typed element (e.g. `xs:NMTOKENS`) is now read as the items of
+  one list, not as several elements.
+- `SerializerStyle` has no `indexKey` anymore, so its canonical constructor takes six arguments with `orderKey`
+  last. The six-argument constructor of 1.1 (with `indexKey` last) was removed: a 1.1 call still compiles, but its
+  last argument is now used as the order key.

@@ -47,6 +47,31 @@ public class XsdSubstitutionGroupTest {
     }
 
     @Test
+    public void required() {
+        XsdElementDeclaration drawing = xsd.getGlobalElementDeclaration(name("drawing"));
+        assertTrue(drawing.isRequired(name("title")));
+        // one of the members is required, but none of them by name
+        assertFalse(drawing.isRequired(name("shape")));
+        assertFalse(drawing.isRequired(name("circle")));
+
+        // square can be replaced by roundedSquare
+        XsdElementDeclaration frame = xsd.getGlobalElementDeclaration(name("frame"));
+        assertFalse(frame.isRequired(name("square")));
+        assertFalse(frame.isRequired(name("roundedSquare")));
+
+        // an abstract head with a single member: the member is required
+        XsdElementDeclaration label = xsd.getGlobalElementDeclaration(name("label"));
+        assertTrue(label.isRequired(name("text")));
+        assertFalse(label.isRequired(name("content")));
+    }
+
+    @Test
+    public void abstractElements() {
+        assertTrue(xsd.getGlobalElementDeclaration(name("shape")).isAbstract());
+        assertFalse(xsd.getGlobalElementDeclaration(name("circle")).isAbstract());
+    }
+
+    @Test
     public void resolvePath() throws Exception {
         List<XsdElementDeclaration> declarations = xsd.resolveDeclarationPath(XmlPath.of("/frame/roundedSquare"));
         assertSame(xsd.getGlobalElementDeclaration(name("roundedSquare")), declarations.getLast());

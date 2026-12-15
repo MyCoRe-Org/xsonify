@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://test.com/value"
+           xmlns="https://test.com/value" elementFormDefault="qualified">
+
+  <xs:simpleType name="numbers">
+    <xs:list itemType="xs:int"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="pair">
+    <xs:restriction base="numbers">
+      <xs:length value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="flags">
+    <xs:list itemType="xs:boolean"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="numberOrNumbers">
+    <xs:union memberTypes="xs:int numbers"/>
+  </xs:simpleType>
+
+  <xs:element name="values">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="numbers" type="numbers" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="pair" type="pair" minOccurs="0"/>
+        <xs:element name="flags" type="flags" minOccurs="0"/>
+        <xs:element name="union" type="numberOrNumbers" minOccurs="0"/>
+        <xs:element name="measure" type="xs:double" nillable="true" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="comment" nillable="true" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="lang" type="xs:language"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="person" nillable="true" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="name" type="xs:string"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="any" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="tags" type="xs:NMTOKENS"/>
+      <xs:attribute name="codes" type="numbers"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

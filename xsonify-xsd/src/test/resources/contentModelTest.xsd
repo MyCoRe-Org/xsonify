@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:complexType name="personType">
+    <xs:sequence>
+      <xs:element name="name" type="xs:string"/>
+      <xs:element name="nick" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="lang" type="xs:language"/>
+  </xs:complexType>
+
+  <!-- an extension adds a required attribute and a required child -->
+  <xs:complexType name="authorType">
+    <xs:complexContent>
+      <xs:extension base="personType">
+        <xs:sequence>
+          <xs:element name="affiliation" type="xs:string"/>
+        </xs:sequence>
+        <xs:attribute name="role" type="xs:string" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:element name="person" type="personType"/>
+  <xs:element name="author" type="authorType"/>
+
+  <xs:element name="sequence">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string" minOccurs="0"/>
+        <!-- an optional group: nothing in it is required -->
+        <xs:sequence minOccurs="0">
+          <xs:element name="c" type="xs:string"/>
+        </xs:sequence>
+        <!-- a required group with a required element -->
+        <xs:sequence>
+          <xs:element name="d" type="xs:string" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:any namespace="##other" processContents="lax"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- a is in every branch, b only in some -->
+  <xs:element name="choice">
+    <xs:complexType>
+      <xs:choice>
+        <xs:sequence>
+          <xs:element name="a" type="xs:string"/>
+          <xs:element name="b" type="xs:string"/>
+        </xs:sequence>
+        <xs:sequence>
+          <xs:element name="b" type="xs:string"/>
+          <xs:element name="a" type="xs:string"/>
+        </xs:sequence>
+        <xs:sequence>
+          <xs:element name="c" type="xs:string"/>
+          <xs:element name="a" type="xs:string"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- the unbounded choice of mods:mods: nothing is required -->
+  <xs:element name="unboundedChoice">
+    <xs:complexType>
+      <xs:choice maxOccurs="unbounded">
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string"/>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="optionalChoice">
+    <xs:complexType>
+      <xs:choice minOccurs="0">
+        <xs:element name="a" type="xs:string"/>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="all">
+    <xs:complexType>
+      <xs:all>
+        <xs:element name="a" type="xs:string"/>
+        <xs:element name="b" type="xs:string" minOccurs="0"/>
+      </xs:all>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="group">
+    <xs:sequence>
+      <xs:element name="a" type="xs:string"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:element name="groupRef">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:group ref="group"/>
+        <xs:group ref="group" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="nillable" type="xs:int" nillable="true"/>
+
+  <xs:element name="empty">
+    <xs:complexType/>
+  </xs:element>
+
+</xs:schema>

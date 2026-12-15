@@ -107,7 +107,7 @@ public class SerializerIntegrationTest {
         Document xml = new SAXBuilder().build(getResource("/xml/mods-simple.xml"));
         Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
         SerializerSettings settings = new SerializerSettings();
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         List<Namespace> namespaces = new ArrayList<>(List.of(XLINK_NS));
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
             Json2XmlSerializer.Options.withRootLocalName("mods", namespaces));
@@ -241,7 +241,7 @@ public class SerializerIntegrationTest {
         ObjectNode serializedJson = null;
         Document serializedDocument = null;
         try {
-            serializedJson = new Xml2JsonSerializer(xsd, settings).serialize(xmlDocument);
+            serializedJson = JsonSchemaCheck.xml2json(xsd, settings, xmlDocument);
             serializedDocument = toXml(xsd, rootName, namespaces, settings, serializedJson);
 
             XmlEqualityChecker equalityChecker = new XmlEqualityChecker()
@@ -271,10 +271,10 @@ public class SerializerIntegrationTest {
      */
     private void testFixedAttributes(Document xmlDocument, Xsd xsd, XmlName rootName,
         List<Namespace> namespaces, SerializerSettings settings) throws Exception {
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xmlDocument);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xmlDocument);
         Document serializedDocument = toXml(xsd, rootName, namespaces, settings, json);
         assertAttributesHaveValues(serializedDocument.getRootElement());
-        ObjectNode roundTripJson = new Xml2JsonSerializer(xsd, settings).serialize(serializedDocument);
+        ObjectNode roundTripJson = JsonSchemaCheck.xml2json(xsd, settings, serializedDocument);
         Assertions.assertEquals(json, roundTripJson, settings.fixedAttributeHandling().toString());
     }
 

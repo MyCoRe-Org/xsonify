@@ -25,19 +25,25 @@ The loaded schema. It is immutable and can be shared between threads. It provide
   `resolveAttributeDeclaration`, or a whole path with `resolveDeclarationPath(XmlPath)`. They throw
   `XsdAnyException` if the element or attribute is only allowed by `xs:any` or `xs:anyAttribute`,
   `XsdNoSuchNodeException` if it isn't allowed at all.
-- **Namespaces** the schema documents declare: `collectNamespaces()`, `collectNamespaces(prefix)`.
+- **Namespaces** the schema documents declare: `collectNamespaces()`, `collectNamespaces(prefix)`, and the prefixes
+  bound to a namespace: `getPrefixes(uri)`.
 - **The locations of the schema documents**, starting with the root document: `getDocumentLocations()`.
 
 ### `XsdElementDeclaration`
 
 An element declaration with its child elements (in the order of the content model, including the members of
-substitution groups), whether a child is repeatable, its attributes, whether it has mixed or simple content, and the
-simple type of its text content.
+substitution groups), its attributes, whether it has mixed or simple content, and the simple type of its text content.
+For each child it tells whether it is repeatable (`isRepeatable`) and whether every valid instance contains it
+(`isRequired`); both take the whole content model into account, e.g. a child of an `xs:choice` is only required if every
+branch requires it. It also tells whether the element is abstract or nillable, and the name of its type (`getTypeName`, null for
+anonymous types).
 
 ### `XsdAttributeDeclaration`, `XsdSimpleTypeDefinition`
 
-An attribute with its simple type and fixed value; a simple type with its variety (atomic, list, union), base, item and
-member types.
+An attribute with its simple type, fixed value and whether it is required; a simple type with its variety (atomic, list,
+union), base, item and member types, its enumeration (`getEnumeration`) and the facets length, minLength, maxLength,
+minInclusive, maxInclusive, minExclusive and maxExclusive (`getFacet`), each in effect for the type: set by the type or
+inherited, including the bounds of built-in types like `xs:byte`. Patterns are not provided.
 
 ## Example Usage
 
