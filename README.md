@@ -14,6 +14,7 @@ process. Here are the primary modules in the project:
 This module handles the core serialization and deserialization logic, offering flexible configuration to control the
 transformation process. xsonify-serializer includes customizable settings for handling namespaces, prefixes, mixed
 content, and other aspects of XML and JSON structures.
+It also generates a JSON Schema of the JSON it writes for an XML schema (`JsonSchemaGenerator`).
 
 For details, refer to the [xsonify-serializer README](xsonify-serializer/README.md).
 

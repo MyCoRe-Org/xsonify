@@ -1,0 +1,278 @@
+package org.mycore.xsonify.serialize;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.InputStream;
+import java.util.List;
+
+import org.jdom2.Document;
+import org.jdom2.input.SAXBuilder;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.JsonStructure;
+import org.mycore.xsonify.serialize.SerializerSettings.MixedContentHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
+import org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
+import org.mycore.xsonify.xml.XmlExpandedName;
+import org.mycore.xsonify.xsd.Xsd;
+import org.mycore.xsonify.xsd.XsdUtil;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+
+public class JsonSchemaGeneratorTest {
+
+    private static final String NS = "https://test.com/jsonModel";
+
+    private static final XmlExpandedName DOCUMENT = new XmlExpandedName("document", NS);
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final SchemaRegistry REGISTRY = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+
+    private static Xsd xsd;
+
+    @BeforeAll
+    public static void loadXsd() throws Exception {
+        xsd = XsdUtil.getXsdFromResource("jsonModelTest.xsd");
+    }
+
+    /**
+     * The schema of the test schema of the first JSON model (PR #3), checked by hand.
+     */
+    @Test
+    public void jsonModelBuilder() throws Exception {
+        Xsd builderXsd = XsdUtil.getXsdFromResource("jsonModelBuilder.xsd");
+        ObjectNode schema = new JsonSchemaGenerator(builderXsd)
+            .generate(new XmlExpandedName("root", "https://test.com/jsonModelBuilderTest"));
+        try (InputStream expected = resource("jsonModelBuilder.schema.json")) {
+            assertEquals(MAPPER.readTree(expected), schema, schema.toPrettyString());
+        }
+        Document xml;
+        try (InputStream document = resource("jsonModelBuilder.xml")) {
+            xml = new SAXBuilder().build(document);
+        }
+        ObjectNode json = new Xml2JsonSerializer(builderXsd).serialize(xml);
+        assertEquals(List.of(), REGISTRY.getSchema(schema).validate(json), json.toPrettyString());
+    }
+
+    @Test
+    public void defaults() {
+        ObjectNode schema = generate(new SerializerSettings());
+        assertEquals(JsonSchemaGenerator.SCHEMA_DIALECT, schema.get("$schema").asText());
+        assertEquals("#/$defs/document", schema.get("$ref").asText());
+        JsonNode document = def(schema, "document");
+        assertEquals(List.of("author", "section"), strings(document.get("required")));
+        assertFalse(document.get("additionalProperties").asBoolean());
+        // the root can have the schema location
+        assertTrue(document.get("patternProperties").has("^(?!@xmlns)@[^:]+:noNamespaceSchemaLocation$"));
+
+        JsonNode properties = document.get("properties");
+        assertEquals("array", properties.get("author").get("type").asText());
+        assertEquals(1, properties.get("author").get("minItems").asInt());
+        assertEquals("#/$defs/personType", properties.get("editor").get("$ref").asText());
+        assertEquals("number", properties.get("@version").get("type").asText());
+        // the prefix tells the elements apart, it is the one of the document
+        assertTrue(document.get("patternProperties").has("^(?!@xmlns|@)(?:[^:]+:)?sameName$"));
+        assertTrue(document.get("patternProperties").has("^(?!@xmlns)@[^:]+:sameAttribute$"));
+
+        JsonNode person = def(schema, "personType");
+        assertEquals(List.of("@id", "@kind", "name"), strings(person.get("required")));
+        assertEquals("person", person.get("properties").get("@kind").get("const").asText());
+        assertEquals("boolean", person.get("properties").get("@active").get("type").asText());
+        assertEquals("integer", person.get("properties").get("age").get("type").asText());
+        assertTrue(person.get("properties").has("$order"));
+        // no schema location below the root
+        assertNull(person.get("patternProperties"));
+    }
+
+    @Test
+    public void values() {
+        ObjectNode schema = generate(new SerializerSettings());
+        assertEquals(0, def(schema, "percent").get("minimum").asInt());
+        assertEquals(100, def(schema, "percent").get("maximum").asInt());
+        assertEquals("integer", def(schema, "percent").get("type").asText());
+        // numbers, as xml2json writes them
+        assertEquals(0.5, def(schema, "rating").get("enum").get(0).asDouble());
+        assertEquals(1.5, def(schema, "rating").get("enum").get(1).asDouble());
+        assertEquals(3, def(schema, "code").get("minLength").asInt());
+        assertEquals(3, def(schema, "code").get("maxLength").asInt());
+
+        JsonNode document = def(schema, "document");
+        // INF, -INF and NaN are strings
+        JsonNode measure = document.get("properties").get("measure");
+        assertEquals("number", measure.get("anyOf").get(0).get("type").asText());
+        assertEquals("INF", measure.get("anyOf").get(1).get("enum").get(0).asText());
+        // nillable
+        assertEquals("null", measure.get("anyOf").get(2).get("type").asText());
+        // a list is an array of its items
+        assertEquals("array", def(schema, "codes").get("type").asText());
+        assertEquals("integer", def(schema, "codes").get("items").get("type").asText());
+    }
+
+    @Test
+    public void validate() throws Exception {
+        ObjectNode schema = generate(new SerializerSettings());
+        assertValid(schema, """
+            {"author": [{"@id": "a1", "@kind": "person", "name": "A", "age": 42}],
+             "section": [{"title": {"$": "T", "@lang": "de"}, "section": [{"title": {"$": "S"}}]}],
+             "sn1:sameName": "x", "@level": 100, "@rating": 1.5, "@code": "abc", "measure": "INF"}""");
+        assertInvalid(schema, """
+            {"author": [{"@id": "a1", "@kind": "person", "name": "A"}], "section": [], "sameName": "x"}""");
+        assertInvalid(schema, """
+            {"author": [{"@id": "a1", "@kind": "person", "name": "A"}], "section": [{"title": {"$": "T"}}],
+             "sameName": "x", "@level": 101}""");
+        assertInvalid(schema, """
+            {"author": [{"@id": "a1", "@kind": "person", "name": "A"}], "section": [{"title": {"$": "T"}}],
+             "sameName": "x", "@code": "abcd"}""");
+        assertInvalid(schema, """
+            {"author": [{"@id": "a1", "@kind": "other", "name": "A"}], "section": [{"title": {"$": "T"}}],
+             "sameName": "x"}""");
+    }
+
+    @Test
+    public void nillable() {
+        ObjectNode schema = generate(new SerializerSettingsBuilder()
+            .plainTextHandling(PlainTextHandling.ALWAYS_WRAP).build());
+        // the definition of the type of the nillable element measure
+        JsonNode measure = def(schema, "double-nillable");
+        assertTrue(measure.get("patternProperties").has("^(?!@xmlns)@[^:]+:nil$"));
+        assertEquals("#/$defs/double-nillable",
+            def(schema, "document").get("properties").get("measure").get("anyOf").get(0).get("$ref").asText());
+        // weight has the same type, but isn't nillable
+        assertNull(def(schema, "double").get("patternProperties"));
+        assertEquals("#/$defs/double", def(schema, "document").get("properties").get("weight").get("$ref").asText());
+        assertNull(def(schema, "personType").get("patternProperties"));
+    }
+
+    @Test
+    public void fixedAttributesOmitted() {
+        ObjectNode schema = generate(new SerializerSettingsBuilder()
+            .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON).build());
+        JsonNode person = def(schema, "personType");
+        assertFalse(person.get("properties").has("@kind"));
+        assertEquals(List.of("@id", "name"), strings(person.get("required")));
+    }
+
+    @Test
+    public void anyAndMixedContent() {
+        ObjectNode schema = generate(new SerializerSettings());
+        JsonNode extension = def(schema, "extension");
+        // xs:any: open
+        assertNull(extension.get("additionalProperties"));
+        assertTrue(extension.get("patternProperties").has("^@"));
+
+        JsonNode note = def(schema, "note");
+        assertEquals(List.of("$content"), strings(note.get("required")));
+        JsonNode items = note.get("properties").get("$content").get("items").get("anyOf");
+        assertEquals("string", items.get(0).get("type").asText());
+        assertEquals("#/$defs/string-mixed", items.get(1).get("$ref").asText());
+        assertEquals("em", items.get(1).get("properties").get("$name").get("const").asText());
+
+        ObjectNode encoded = generate(new SerializerSettingsBuilder()
+            .mixedContentHandling(MixedContentHandling.UTF_8_ENCODING).build());
+        JsonNode encodedNote = def(encoded, "note");
+        assertEquals("string", encodedNote.get("properties").get("$content").get("type").asText());
+        assertNull(encodedNote.get("required"));
+    }
+
+    @Test
+    public void documentDependentSettings() {
+        ObjectNode singleOrArray = generate(new SerializerSettingsBuilder()
+            .jsonStructure(JsonStructure.SINGLE_OR_ARRAY).build());
+        JsonNode author = def(singleOrArray, "document").get("properties").get("author");
+        assertEquals("#/$defs/personType", author.get("anyOf").get(0).get("$ref").asText());
+        assertEquals(2, author.get("anyOf").get(1).get("minItems").asInt());
+        // not repeatable: always single
+        assertEquals("#/$defs/personType",
+            def(singleOrArray, "document").get("properties").get("editor").get("$ref").asText());
+
+        ObjectNode simplify = generate(new SerializerSettingsBuilder()
+            .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE).build());
+        JsonNode editor = def(simplify, "document").get("properties").get("editor");
+        assertEquals("string", editor.get("anyOf").get(0).get("type").asText());
+        assertEquals("#/$defs/personType", editor.get("anyOf").get(1).get("$ref").asText());
+
+        ObjectNode namespaces = generate(new SerializerSettingsBuilder()
+            .namespaceHandling(NamespaceDeclaration.ADD).build());
+        JsonNode person = def(namespaces, "personType");
+        assertEquals("string", person.get("properties").get("@xmlns").get("type").asText());
+        assertTrue(person.get("patternProperties").has("^@xmlns:"));
+
+        ObjectNode wrapped = generate(new SerializerSettingsBuilder().omitRootElement(false).build());
+        assertEquals(List.of("document"), strings(wrapped.get("required")));
+        assertEquals("#/$defs/document", wrapped.get("properties").get("document").get("$ref").asText());
+    }
+
+    /**
+     * The same element declared twice with different types: both serializers reject it, so the schema allows no
+     * value for it.
+     */
+    @Test
+    public void ambiguousChild() throws Exception {
+        Xsd repeated = XsdUtil.getXsdFromResource("repeatedElementTest.xsd");
+        String ns = "https://test.com/repeated";
+        ObjectNode schema = new JsonSchemaGenerator(repeated).generate(new XmlExpandedName("invalid", ns));
+        JsonNode a = def(schema, "invalid").get("properties").get("a");
+        assertTrue(a.get("not").isEmpty(), a.toPrettyString());
+        // a is required, so no object is valid: no document with this root can be serialized
+        assertInvalid(schema, """
+            {"a": ["x"]}""");
+        // the same type twice: not ambiguous
+        ObjectNode same = new JsonSchemaGenerator(repeated).generate(new XmlExpandedName("root", ns));
+        assertValid(same, """
+            {"a": [1, 2], "b": "x", "$order": ["a", "b", "a"]}""");
+    }
+
+    /**
+     * A generator created from a serializer uses its schema, settings and style.
+     */
+    @Test
+    public void fromSerializer() {
+        SerializerSettings settings = new SerializerSettingsBuilder().omitRootElement(false)
+            .jsonStructure(JsonStructure.SINGLE_OR_ARRAY).build();
+        SerializerStyle style = new SerializerStyle("_", "_xmlns", "#text", "#content", "#name", "#order");
+        ObjectNode expected = new JsonSchemaGenerator(xsd, settings, style).generate(DOCUMENT);
+        Xml2JsonSerializer xml2json = new Xml2JsonSerializer(xsd, settings, style);
+        assertEquals(expected, new JsonSchemaGenerator(xml2json).generate(DOCUMENT));
+        Json2XmlSerializer json2xml = new Json2XmlSerializer(xml2json, Json2XmlSerializer.Options.inferRoot(List.of()));
+        assertEquals(expected, new JsonSchemaGenerator(json2xml).generate(DOCUMENT));
+        assertEquals(expected, new JsonSchemaGenerator(new Xml2JsonSerializer(json2xml)).generate(DOCUMENT));
+    }
+
+    private static ObjectNode generate(SerializerSettings settings) {
+        return new JsonSchemaGenerator(xsd, settings).generate(DOCUMENT);
+    }
+
+    private static JsonNode def(ObjectNode schema, String name) {
+        JsonNode def = schema.get("$defs").get(name);
+        assertTrue(def != null, () -> "no definition " + name + " in " + schema.toPrettyString());
+        return def;
+    }
+
+    private static List<String> strings(JsonNode array) {
+        List<String> strings = new java.util.ArrayList<>();
+        array.forEach(node -> strings.add(node.asText()));
+        return strings;
+    }
+
+    private static void assertValid(ObjectNode schema, String json) throws Exception {
+        assertEquals(List.of(), REGISTRY.getSchema(schema).validate(MAPPER.readTree(json)));
+    }
+
+    private static void assertInvalid(ObjectNode schema, String json) throws Exception {
+        assertFalse(REGISTRY.getSchema(schema).validate(MAPPER.readTree(json)).isEmpty(), json);
+    }
+
+    private static InputStream resource(String name) {
+        return JsonSchemaGeneratorTest.class.getClassLoader().getResourceAsStream(name);
+    }
+
+}

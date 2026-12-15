@@ -83,6 +83,19 @@
         <version>${jackson.version}</version>
       </dependency>
       <dependency>
+        <!-- JSON Schema validation, only in tests; 2.x uses Jackson 2 (3.x needs Jackson 3) -->
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>2.0.8</version>
+        <exclusions>
+          <exclusion>
+            <!-- only for schemas in YAML; needs a newer jackson-core -->
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-yaml</artifactId>
+          </exclusion>
+        </exclusions>
+      </dependency>
+      <dependency>
         <groupId>org.jdom</groupId>
         <artifactId>jdom2</artifactId>
         <version>2.0.6.1</version>

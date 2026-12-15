@@ -32,6 +32,8 @@ public final class XsdElementDeclaration {
 
     private Set<XmlExpandedName> repeatableChildElements = Set.of();
 
+    private Set<XmlExpandedName> requiredChildElements = Set.of();
+
     private boolean hasAny;
 
     private List<XsdAttributeDeclaration> attributes = List.of();
@@ -48,10 +50,11 @@ public final class XsdElementDeclaration {
 
     void setContent(List<XsdElementDeclaration> childElements,
         Map<XmlExpandedName, List<XsdElementDeclaration>> childElementIndex,
-        Set<XmlExpandedName> repeatableChildElements, boolean hasAny) {
+        Set<XmlExpandedName> repeatableChildElements, Set<XmlExpandedName> requiredChildElements, boolean hasAny) {
         this.childElements = childElements;
         this.childElementIndex = childElementIndex;
         this.repeatableChildElements = repeatableChildElements;
+        this.requiredChildElements = requiredChildElements;
         this.hasAny = hasAny;
     }
 
@@ -82,6 +85,35 @@ public final class XsdElementDeclaration {
      */
     public boolean isGlobal() {
         return declaration.getScope() == XSConstants.SCOPE_GLOBAL;
+    }
+
+    /**
+     * @return true if the element is abstract: it can't appear in a document, only the members of its substitution
+     * group can
+     */
+    public boolean isAbstract() {
+        return declaration.getAbstract();
+    }
+
+    /**
+     * @return true if the element is nillable: an instance can be empty with {@code xsi:nil="true"}
+     */
+    public boolean isNillable() {
+        return declaration.getNillable();
+    }
+
+    /**
+     * Returns the name of the type definition. Declarations with the same type name have the same type, so the name
+     * identifies the type within the schema.
+     *
+     * @return the name of the simple or complex type, or null if the type is anonymous
+     */
+    public XmlExpandedName getTypeName() {
+        XSTypeDefinition type = declaration.getTypeDefinition();
+        if (type.getAnonymous() || type.getName() == null) {
+            return null;
+        }
+        return new XmlExpandedName(type.getName(), type.getNamespace() != null ? type.getNamespace() : "");
     }
 
     /**
@@ -157,6 +189,18 @@ public final class XsdElementDeclaration {
      */
     public boolean isRepeatable(XmlExpandedName childName) {
         return repeatableChildElements.contains(childName);
+    }
+
+    /**
+     * Checks if every valid instance of this element contains the child element at least once. This takes the whole
+     * content model into account: a child of a choice is only required if every branch of the choice requires it, and
+     * a child which can be replaced by a member of its substitution group is not required under its own name.
+     *
+     * @param childName the name of the child element
+     * @return true if the child element is required
+     */
+    public boolean isRequired(XmlExpandedName childName) {
+        return requiredChildElements.contains(childName);
     }
 
     /**

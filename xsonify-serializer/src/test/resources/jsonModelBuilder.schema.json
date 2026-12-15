@@ -1,0 +1,114 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "$ref" : "#/$defs/root",
+  "$defs" : {
+    "root" : {
+      "type" : "object",
+      "properties" : {
+        "$order" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "type" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/type"
+          },
+          "minItems" : 1
+        },
+        "groupElement1" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1
+        },
+        "groupElement2" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1
+        },
+        "containerA" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/containerA"
+          },
+          "minItems" : 1
+        },
+        "containerB" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/containerB"
+          },
+          "minItems" : 1
+        }
+      },
+      "patternProperties" : {
+        "^(?!@xmlns)@[^:]+:schemaLocation$" : {
+          "type" : "string"
+        },
+        "^(?!@xmlns)@[^:]+:noNamespaceSchemaLocation$" : {
+          "type" : "string"
+        },
+        "^(?!@xmlns|@)(?:[^:]+:)?sameName$" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1
+        }
+      },
+      "additionalProperties" : false
+    },
+    "type" : {
+      "type" : "object",
+      "properties" : {
+        "$order" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "typeElement1" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1
+        },
+        "typeElement2" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          },
+          "minItems" : 1
+        }
+      },
+      "additionalProperties" : false
+    },
+    "containerA" : {
+      "type" : "object",
+      "properties" : {
+        "localElement" : {
+          "type" : "integer"
+        }
+      },
+      "required" : [ "localElement" ],
+      "additionalProperties" : false
+    },
+    "containerB" : {
+      "type" : "object",
+      "properties" : {
+        "localElement" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "localElement" ],
+      "additionalProperties" : false
+    }
+  }
+}

@@ -1,4 +1,4 @@
-package org.mycore.xsonify.serialize.detector;
+package org.mycore.xsonify.xsd;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,11 +11,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlPath;
-import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdElementDeclaration;
-import org.mycore.xsonify.xsd.XsdUtil;
 
-public class XsdMixedContentTest extends XsdDetectorTest {
+public class XsdMixedContentTest extends XsdBaseTest {
 
     @Test
     public void getMixedContentElements() throws Exception {

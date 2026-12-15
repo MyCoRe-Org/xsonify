@@ -1,6 +1,6 @@
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           xmlns="https://test.com/jsonPrimitiveDetectorTest"
-           targetNamespace="https://test.com/jsonPrimitiveDetectorTest"
+           xmlns="https://test.com/jsonPrimitiveTest"
+           targetNamespace="https://test.com/jsonPrimitiveTest"
            elementFormDefault="qualified">
 
   <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
@@ -66,6 +66,28 @@
         </xs:extension>
       </xs:simpleContent>
     </xs:complexType>
+  </xs:element>
+
+  <!-- unions: the widest primitive of the members, string before number before boolean -->
+  <xs:element name="booleanOrNumber">
+    <xs:simpleType>
+      <xs:union memberTypes="xs:boolean xs:int"/>
+    </xs:simpleType>
+  </xs:element>
+  <xs:element name="numberOrString">
+    <xs:simpleType>
+      <xs:union memberTypes="xs:int xs:date"/>
+    </xs:simpleType>
+  </xs:element>
+  <xs:element name="booleanOrString">
+    <xs:simpleType>
+      <xs:union memberTypes="xs:date xs:boolean"/>
+    </xs:simpleType>
+  </xs:element>
+  <xs:element name="onlyBooleans">
+    <xs:simpleType>
+      <xs:union memberTypes="xs:boolean xs:boolean"/>
+    </xs:simpleType>
   </xs:element>
 
 </xs:schema>

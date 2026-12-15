@@ -1,27 +1,27 @@
 package org.mycore.xsonify.serialize;
 
+import java.util.Objects;
+
+import org.mycore.xsonify.serialize.internal.model.JsonModel;
 import org.mycore.xsonify.xsd.Xsd;
 
 /**
- * Holds the schema, settings, and JSON style shared by the serializers.
+ * Holds the schema, settings, and JSON style shared by the serializers, and the description of the JSON built from
+ * them.
+ * <p>
+ * Serializers and the {@link JsonSchemaGenerator} created from another serializer (e.g.
+ * {@link Json2XmlSerializer#Json2XmlSerializer(SerializerBase, Json2XmlSerializer.Options)}) share its schema,
+ * settings and style, and the description built from them: they are guaranteed to work with the same JSON.
+ * </p>
+ * <p>
+ * The class is sealed: the serializers are {@link Xml2JsonSerializer} and {@link Json2XmlSerializer}.
+ * </p>
  */
-public abstract class SerializerBase {
+public abstract sealed class SerializerBase permits Xml2JsonSerializer, Json2XmlSerializer {
 
-    private final Xsd xsd;
-
-    private final SerializerSettings settings;
+    private final JsonModel model;
 
     private final SerializerStyle style;
-
-    /**
-     * Constructs a {@code SerializerBase} with specified XML schema and settings.
-     *
-     * @param xsd      the XML schema definition used for serialization.
-     * @param settings the serialization settings to control the conversion process.
-     */
-    public SerializerBase(Xsd xsd, SerializerSettings settings) {
-        this(xsd, settings, new SerializerStyle());
-    }
 
     /**
      * Constructs a {@code SerializerBase} with specific settings and a style configuration.
@@ -30,10 +30,22 @@ public abstract class SerializerBase {
      * @param settings the serialization settings to control the conversion process.
      * @param style    the style configuration for customizing output formatting.
      */
-    public SerializerBase(Xsd xsd, SerializerSettings settings, SerializerStyle style) {
-        this.xsd = xsd;
-        this.settings = settings;
-        this.style = style;
+    SerializerBase(Xsd xsd, SerializerSettings settings, SerializerStyle style) {
+        this(new JsonModel(xsd, settings), style);
+    }
+
+    /**
+     * Constructs a {@code SerializerBase} which shares the schema, settings, style and model of another serializer.
+     *
+     * @param serializer the other serializer
+     */
+    SerializerBase(SerializerBase serializer) {
+        this(serializer.model(), serializer.style());
+    }
+
+    private SerializerBase(JsonModel model, SerializerStyle style) {
+        this.model = Objects.requireNonNull(model);
+        this.style = Objects.requireNonNull(style);
     }
 
     /**
@@ -42,25 +54,28 @@ public abstract class SerializerBase {
      * @return the {@link Xsd} instance representing the schema.
      */
     public Xsd xsd() {
-        return xsd;
+        return model.getXsd();
     }
 
     /**
-     * Retrieves the serialization settings used by this serializer.
-     *
-     * @return the {@link SerializerSettings} instance.
+     * @return the serialization settings used by this serializer
      */
-    protected SerializerSettings settings() {
-        return settings;
+    SerializerSettings settings() {
+        return model.getSettings();
     }
 
     /**
-     * Retrieves the style configuration used by this serializer.
-     *
-     * @return the {@link SerializerStyle} instance.
+     * @return the style configuration used by this serializer
      */
-    protected SerializerStyle style() {
+    SerializerStyle style() {
         return style;
+    }
+
+    /**
+     * @return the description of the JSON for the schema and settings
+     */
+    JsonModel model() {
+        return model;
     }
 
 }

@@ -1,8 +1,8 @@
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:sn1="https://test.com/sameName1"
            xmlns:sn2="https://test.com/sameName2"
-           xmlns="https://test.com/prefixConflictDetectorTest"
-           targetNamespace="https://test.com/prefixConflictDetectorTest"
+           xmlns="https://test.com/prefixConflictTest"
+           targetNamespace="https://test.com/prefixConflictTest"
            elementFormDefault="qualified">
 
   <xs:import namespace="https://test.com/sameName1" schemaLocation="sameName1.xsd"/>

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:sn1="https://test.com/sameName1"
+           xmlns:sn2="https://test.com/sameName2"
+           xmlns="https://test.com/jsonModel"
+           targetNamespace="https://test.com/jsonModel"
+           elementFormDefault="qualified">
+
+  <xs:import namespace="https://test.com/sameName1" schemaLocation="sameName1.xsd"/>
+  <xs:import namespace="https://test.com/sameName2" schemaLocation="sameName2.xsd"/>
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
+
+  <!-- used by two elements -->
+  <xs:complexType name="personType">
+    <xs:sequence>
+      <xs:element name="name" type="xs:string"/>
+      <xs:element name="age" type="xs:int" minOccurs="0"/>
+      <xs:element name="email" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="active" type="xs:boolean"/>
+    <xs:attribute name="kind" type="xs:string" use="required" fixed="person"/>
+  </xs:complexType>
+
+  <!-- recursive -->
+  <xs:complexType name="sectionType">
+    <xs:sequence>
+      <xs:element name="title" type="titleType"/>
+      <xs:element name="section" type="sectionType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="titleType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute ref="xml:lang"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:simpleType name="percent">
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="rating">
+    <xs:restriction base="xs:decimal">
+      <xs:enumeration value="0.5"/>
+      <xs:enumeration value="01.50"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="code">
+    <xs:restriction base="xs:string">
+      <xs:length value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="codes">
+    <xs:list itemType="xs:int"/>
+  </xs:simpleType>
+
+  <xs:element name="document">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="author" type="personType" maxOccurs="unbounded"/>
+        <xs:element name="editor" type="personType" minOccurs="0"/>
+        <xs:element name="section" type="sectionType" maxOccurs="unbounded"/>
+        <xs:element name="note" minOccurs="0">
+          <xs:complexType mixed="true">
+            <xs:sequence>
+              <xs:element name="em" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="extension" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:any namespace="##other" processContents="lax" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:anyAttribute processContents="lax"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="empty" minOccurs="0">
+          <xs:complexType>
+            <xs:attribute name="flag" type="xs:boolean"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element ref="sn1:sameName"/>
+        <xs:element ref="sn2:sameName" minOccurs="0"/>
+        <xs:element name="measure" type="xs:double" minOccurs="0" nillable="true"/>
+        <!-- the same type as measure, not nillable -->
+        <xs:element name="weight" type="xs:double" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute ref="sn1:sameAttribute"/>
+      <xs:attribute ref="sn2:sameAttribute"/>
+      <xs:attribute name="version" type="xs:decimal"/>
+      <xs:attribute name="level" type="percent"/>
+      <xs:attribute name="rating" type="rating"/>
+      <xs:attribute name="code" type="code"/>
+      <xs:attribute name="codes" type="codes"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

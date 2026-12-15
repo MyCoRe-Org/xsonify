@@ -1,4 +1,4 @@
-package org.mycore.xsonify.serialize.detector;
+package org.mycore.xsonify.xsd;
 
 import java.util.Map;
 
@@ -8,11 +8,8 @@ import org.jdom2.Namespace;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.xml.XmlPath;
-import org.mycore.xsonify.xsd.Xsd;
-import org.mycore.xsonify.xsd.XsdElementDeclaration;
-import org.mycore.xsonify.xsd.XsdUtil;
 
-public class XsdRepeatableElementTest extends XsdDetectorTest {
+public class XsdRepeatableElementTest extends XsdBaseTest {
 
     @Test
     public void is() throws Exception {
@@ -79,7 +76,7 @@ public class XsdRepeatableElementTest extends XsdDetectorTest {
         Assertions.assertFalse(isRepeatable(testXsd, XmlPath.of("/root/ot:orderTest/ot:o3", ns)));
 
         // test xml mapping
-        Document testXml = getXmlDocument("/xml/test.xml");
+        Document testXml = getXml("/xml/test.xml");
         Element root = testXml.getRootElement();
 
         Element refCircleTestRoot = root.getChild("refCircleTest", root.getNamespace("ct"));

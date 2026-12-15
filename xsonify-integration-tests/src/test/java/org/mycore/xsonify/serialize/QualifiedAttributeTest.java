@@ -91,7 +91,7 @@ public class QualifiedAttributeTest {
               <element/>
               <fixedElement xmlns:attns0="https://test.com/qualified" attns0:type="fixedValue" type="y"/>
             </root>""");
-        String json = new Xml2JsonSerializer(xsd).serialize(xml).toString();
+        String json = JsonSchemaCheck.xml2json(xsd, xml).toString();
         assertTrue(json.contains("\"@q:type\""), json);
         assertFalse(json.contains("attns0"), json);
 
@@ -107,7 +107,7 @@ public class QualifiedAttributeTest {
      */
     @Test
     public void documentPrefixIfSchemaPrefixIsBound() throws Exception {
-        String json = new Xml2JsonSerializer(xsd).serialize(parse("""
+        String json = JsonSchemaCheck.xml2json(xsd, parse("""
             <root xmlns="https://test.com/qualified" xmlns:q="https://test.com/other">
               <element/>
               <fixedElement xmlns:attns0="https://test.com/qualified" attns0:type="fixedValue" type="y"/>
@@ -131,7 +131,7 @@ public class QualifiedAttributeTest {
               <element/>
               <fixedElement/>
             </root>""");
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.getNamespace("", URI)), List.of()));
 
@@ -152,7 +152,7 @@ public class QualifiedAttributeTest {
             <q:root xmlns:q="https://test.com/qualified">
               <q:fixedElement q:type="fixedValue" type="t"/>
             </q:root>""");
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", Namespace.getNamespace("q", URI)), List.of()));
 
@@ -209,7 +209,7 @@ public class QualifiedAttributeTest {
     private static void assertRoundTrip(String xmlString, Namespace rootNamespace) throws Exception {
         Document xml = parse(xmlString);
         SerializerSettings settings = new SerializerSettings();
-        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
 
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,
             Json2XmlSerializer.Options.withRootName(new XmlName("root", rootNamespace), List.of()));

@@ -34,6 +34,8 @@ public class Xsd {
 
     private final Map<String, Set<Namespace>> namespaces;
 
+    private final Map<String, Set<String>> prefixesByUri;
+
     /**
      * @param targetNamespace           the target namespace of the root schema document, null or empty if it has none
      * @param documentLocations         the locations of the schema documents, starting with the root document
@@ -47,8 +49,21 @@ public class Xsd {
         this.targetNamespace = targetNamespace != null ? targetNamespace : Namespace.NO_NAMESPACE.getURI();
         this.documentLocations = List.copyOf(documentLocations);
         this.namespaces = namespaces;
+        this.prefixesByUri = prefixesByUri(namespaces);
         this.globalElementDeclarations = Collections.unmodifiableMap(new LinkedHashMap<>(globalElementDeclarations));
         this.elementDeclarations = List.copyOf(elementDeclarations);
+    }
+
+    private static Map<String, Set<String>> prefixesByUri(Map<String, Set<Namespace>> namespaces) {
+        Map<String, Set<String>> prefixes = new LinkedHashMap<>();
+        namespaces.forEach((prefix, prefixNamespaces) -> {
+            if (!prefix.isEmpty()) {
+                prefixNamespaces.forEach(namespace -> prefixes
+                    .computeIfAbsent(namespace.getURI(), uri -> new LinkedHashSet<>()).add(prefix));
+            }
+        });
+        prefixes.replaceAll((uri, uriPrefixes) -> Collections.unmodifiableSet(uriPrefixes));
+        return Collections.unmodifiableMap(prefixes);
     }
 
     /**
@@ -221,6 +236,18 @@ public class Xsd {
      */
     public Set<Namespace> collectNamespaces(String prefix) {
         return namespaces.get(prefix);
+    }
+
+    /**
+     * Returns the prefixes the schema documents bind to a namespace. The default namespace has no prefix, so it isn't
+     * included.
+     *
+     * @param uri the namespace URI
+     * @return the prefixes (unmodifiable), in the order the schema documents declare them, or null if no schema
+     * document binds a prefix to the namespace
+     */
+    public Set<String> getPrefixes(String uri) {
+        return prefixesByUri.get(uri);
     }
 
     @Override

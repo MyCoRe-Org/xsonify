@@ -1,0 +1,214 @@
+package org.mycore.xsonify.serialize;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.StringReader;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+
+import org.jdom2.Document;
+import org.jdom2.input.SAXBuilder;
+import org.junit.jupiter.api.Test;
+import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
+import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.JsonStructure;
+import org.mycore.xsonify.serialize.SerializerSettings.MixedContentHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
+import org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStrategy;
+import org.mycore.xsonify.xml.XmlExpandedName;
+import org.mycore.xsonify.xsd.Xsd;
+import org.mycore.xsonify.xsd.XsdUtil;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * Checks the JSON of the sample documents against the generated JSON Schema with many settings, and that the JSON
+ * Schema rejects JSON xml2json doesn't write.
+ */
+public class JsonSchemaGeneratorIntegrationTest {
+
+    private static final List<String> DOCUMENTS = List.of("/xml/mods-simple.xml",
+        "/xml/jportal_jpjournal_00000109.xml", "/xml/openagrar_mods_00084602.xml", "/xml/bibthk_mods_00005057.xml",
+        "/xml/test.xml");
+
+    /**
+     * A style other than the default: the JSON Schema writes the keys of the style, and its key patterns escape them.
+     * The xmlns prefix starts with the attribute prefix, so a namespace declaration must not match an attribute.
+     */
+    private static final SerializerStyle CUSTOM_STYLE
+        = new SerializerStyle("_", "_xmlns", "#text", "#content", "#name", "#order");
+
+    @Test
+    public void sampleDocuments() throws Exception {
+        Map<String, SerializerSettings> settings = settings();
+        for (String resource : DOCUMENTS) {
+            Document xml = load(resource);
+            Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+            assertTrue(JsonSchemaCheck.isValid(xsd, xml), resource + " is invalid, so its JSON isn't checked");
+            for (Map.Entry<String, SerializerSettings> entry : settings.entrySet()) {
+                System.out.println("json schema: " + resource + ", " + entry.getKey());
+                JsonSchemaCheck.xml2json(xsd, entry.getValue(), xml);
+            }
+            for (String name : List.of("default", "everything document dependent")) {
+                System.out.println("json schema: " + resource + ", " + name + ", custom style");
+                JsonSchemaCheck.xml2json(xsd, settings.get(name), CUSTOM_STYLE, xml);
+            }
+        }
+    }
+
+    @Test
+    public void allRoots() throws Exception {
+        Document xml = load("/xml/bibthk_mods_00005057.xml");
+        Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+        SerializerSettings settings = new SerializerSettingsBuilder().omitRootElement(false).build();
+        ObjectNode schema = new JsonSchemaGenerator(xsd, settings).generate();
+        assertTrue(schema.has("anyOf"));
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        assertEquals(List.of(), JsonSchemaCheck.validate(schema, json));
+
+        assertThrows(IllegalArgumentException.class,
+            () -> new JsonSchemaGenerator(xsd, settings).generate(new XmlExpandedName("unknown", "")));
+    }
+
+    @Test
+    public void invalidJson() throws Exception {
+        Document xml = load("/xml/jportal_jpjournal_00000109.xml");
+        Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+        SerializerSettings settings = new SerializerSettings();
+        ObjectNode schema = new JsonSchemaGenerator(xsd, settings).generate(new XmlExpandedName("mycoreobject", ""));
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        assertEquals(List.of(), JsonSchemaCheck.validate(schema, json));
+
+        // an unknown key
+        assertInvalid(schema, json, j -> j.put("unknown", 1));
+        // a required child element
+        assertInvalid(schema, json, j -> j.remove("metadata"));
+        // a required attribute
+        assertInvalid(schema, json, j -> j.remove("@ID"));
+        // a string attribute as number
+        assertInvalid(schema, json, j -> j.put("@ID", 5));
+        // a single child as array
+        assertInvalid(schema, json, j -> j.set("metadata", j.arrayNode().add(j.get("metadata"))));
+        // a repeatable child as single object
+        assertInvalid(schema, json, j -> {
+            ObjectNode children = (ObjectNode) j.get("structure").get("children");
+            children.set("child", children.get("child").get(0));
+        });
+        // a fixed value
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("structure").get("children"))
+            .put("@class", "MCRMetaLink"));
+        // a number attribute as string
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("structure").get("children").get("child").get(0))
+            .put("@inherited", "zero"));
+        // a value which isn't in the enumeration (xlink:type keeps its prefix: the element has another type attribute)
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("structure").get("children").get("child").get(0))
+            .put("@xlink:type", "link"));
+        // an empty array
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("structure").get("children"))
+            .set("child", j.arrayNode()));
+        // the order key of an element whose children can't change their order
+        assertInvalid(schema, json, j -> j.set("$order", j.arrayNode().add("structure")));
+    }
+
+    @Test
+    public void invalidModsJson() throws Exception {
+        Document xml = load("/xml/mods-simple.xml");
+        Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+        SerializerSettings settings = new SerializerSettings();
+        ObjectNode schema = new JsonSchemaGenerator(xsd, settings)
+            .generate(new XmlExpandedName("mods", "http://www.loc.gov/mods/v3"));
+        ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
+        assertEquals(List.of(), JsonSchemaCheck.validate(schema, json));
+
+        // values which aren't in the enumeration
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("titleInfo").get(0)).put("@supplied", "no"));
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("titleInfo").get(0)).put("@usage", "secondary"));
+        // a text where the schema has an element
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("titleInfo").get(0)).put("title", "x"));
+        // a plain value where the schema has an object
+        assertInvalid(schema, json, j -> j.set("subject", j.arrayNode().add("x")));
+    }
+
+    /**
+     * The pattern of a key whose prefix depends on the document doesn't match keys of other kinds: an element key
+     * doesn't match an attribute ({@code @xlink:role} next to {@code mods:role}) or a namespace declaration
+     * ({@code @xmlns:mods} next to {@code mods:mods}).
+     */
+    @Test
+    public void keysOfOtherKinds() throws Exception {
+        Document xml = new SAXBuilder().build(new StringReader("""
+            <mods:modsCollection xmlns:mods="http://www.loc.gov/mods/v3" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <mods:mods>
+                <mods:name xlink:role="http://example.org/author">
+                  <mods:namePart>Doe</mods:namePart>
+                  <mods:role><mods:roleTerm>aut</mods:roleTerm></mods:role>
+                </mods:name>
+              </mods:mods>
+            </mods:modsCollection>
+            """));
+        Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
+        assertTrue(JsonSchemaCheck.isValid(xsd, xml));
+        JsonSchemaCheck.xml2json(xsd, change(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
+            .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)), xml);
+        JsonSchemaCheck.xml2json(xsd, change(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
+            .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
+            .namespaceHandling(NamespaceDeclaration.ADD)), xml);
+    }
+
+    private static void assertInvalid(ObjectNode schema, ObjectNode json, Consumer<ObjectNode> change) {
+        ObjectNode changed = json.deepCopy();
+        change.accept(changed);
+        assertFalse(JsonSchemaCheck.validate(schema, changed).isEmpty(), "valid: " + changed);
+    }
+
+    private static Map<String, SerializerSettings> settings() {
+        SerializerSettings defaults = new SerializerSettings();
+        Map<String, SerializerSettings> cases = new LinkedHashMap<>();
+        cases.put("default", defaults);
+        cases.put("include root element", change(b -> b.omitRootElement(false)));
+        cases.put("single or array", change(b -> b.jsonStructure(JsonStructure.SINGLE_OR_ARRAY)));
+        cases.put("enforce array", change(b -> b.jsonStructure(JsonStructure.ENFORCE_ARRAY)));
+        cases.put("always wrap", change(b -> b.plainTextHandling(PlainTextHandling.ALWAYS_WRAP)));
+        cases.put("simplify if possible", change(b -> b.plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)));
+        cases.put("retain prefixes", change(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
+            .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)));
+        cases.put("no text normalization", change(b -> b.normalizeText(false)));
+        cases.put("utf-8 mixed content", change(b -> b.mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)));
+        cases.put("add namespaces", change(b -> b.namespaceHandling(NamespaceDeclaration.ADD)));
+        cases.put("omit namespaces", change(b -> b.namespaceHandling(NamespaceDeclaration.OMIT)));
+        cases.put("add namespaces where declared", change(b -> b.namespaceHandling(NamespaceDeclaration.ADD)
+            .additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.NONE)));
+        cases.put("add namespaces to the root", change(b -> b.namespaceHandling(NamespaceDeclaration.ADD)
+            .additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)));
+        cases.put("additional namespaces to the root", change(b -> b
+            .additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)));
+        cases.put("xs:any in the namespace of the parent",
+            change(b -> b.xsAnyNamespaceStrategy(XsAnyNamespaceStrategy.USE_PARENT)));
+        cases.put("omit fixed attributes in json",
+            change(b -> b.fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)));
+        cases.put("everything document dependent", change(b -> b.omitRootElement(false)
+            .jsonStructure(JsonStructure.SINGLE_OR_ARRAY)
+            .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)
+            .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
+            .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
+            .namespaceHandling(NamespaceDeclaration.ADD)));
+        return cases;
+    }
+
+    private static SerializerSettings change(UnaryOperator<SerializerSettingsBuilder> change) {
+        return change.apply(new SerializerSettingsBuilder()).build();
+    }
+
+    private static Document load(String resource) throws Exception {
+        return new SAXBuilder().build(JsonSchemaGeneratorIntegrationTest.class.getResource(resource));
+    }
+
+}

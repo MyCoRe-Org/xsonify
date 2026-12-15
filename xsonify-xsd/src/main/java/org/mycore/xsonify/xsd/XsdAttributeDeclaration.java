@@ -17,6 +17,8 @@ public final class XsdAttributeDeclaration {
 
     private final String fixedValue;
 
+    private final boolean required;
+
     XsdAttributeDeclaration(XSAttributeUse attributeUse) {
         XSAttributeDeclaration declaration = attributeUse.getAttrDeclaration();
         this.name = new XmlExpandedName(declaration.getName(),
@@ -24,6 +26,7 @@ public final class XsdAttributeDeclaration {
         this.type = declaration.getTypeDefinition() != null
             ? new XsdSimpleTypeDefinition(declaration.getTypeDefinition()) : null;
         this.fixedValue = getFixedValue(attributeUse, declaration);
+        this.required = attributeUse.getRequired();
     }
 
     /**
@@ -71,6 +74,13 @@ public final class XsdAttributeDeclaration {
      */
     public String getFixedValue() {
         return fixedValue;
+    }
+
+    /**
+     * @return true if the attribute is required in this element ({@code use="required"})
+     */
+    public boolean isRequired() {
+        return required;
     }
 
     @Override

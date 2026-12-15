@@ -26,4 +26,16 @@
     </xs:complexType>
   </xs:element>
 
+  <!-- an abstract head with a single member -->
+  <xs:element name="content" abstract="true" type="xs:string"/>
+  <xs:element name="text" substitutionGroup="content" type="xs:string"/>
+
+  <xs:element name="label">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="content"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
 </xs:schema>
