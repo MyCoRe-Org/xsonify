@@ -32,8 +32,8 @@ public class Json2XmlRepeatedElementTest {
         Xsd xsd = XsdUtil.getXsdFromResource("repeatedElementTest.xsd");
         String xml = "<r:root xmlns:r=\"https://test.com/repeated\"><r:a>1</r:a><r:b>x</r:b><r:a>2</r:a></r:root>";
         Document document = new SAXBuilder().build(new StringReader(xml));
-        SerializerSettings settings = new SerializerSettingsBuilder()
-            .namespaceHandling(SerializerSettings.NamespaceDeclaration.OMIT)
+        SerializerSettings settings = SerializerSettings.builder()
+            .namespaceDeclaration(SerializerSettings.NamespaceDeclaration.OMIT)
             .build();
 
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(document);

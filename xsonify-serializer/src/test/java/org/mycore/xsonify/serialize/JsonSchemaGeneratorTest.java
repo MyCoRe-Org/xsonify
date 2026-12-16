@@ -139,7 +139,7 @@ public class JsonSchemaGeneratorTest {
 
     @Test
     public void nillable() {
-        ObjectNode schema = generate(new SerializerSettingsBuilder()
+        ObjectNode schema = generate(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.ALWAYS_WRAP).build());
         // the definition of the type of the nillable element measure
         JsonNode measure = def(schema, "double-nillable");
@@ -154,7 +154,7 @@ public class JsonSchemaGeneratorTest {
 
     @Test
     public void fixedAttributesOmitted() {
-        ObjectNode schema = generate(new SerializerSettingsBuilder()
+        ObjectNode schema = generate(SerializerSettings.builder()
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON).build());
         JsonNode person = def(schema, "personType");
         assertFalse(person.get("properties").has("@kind"));
@@ -176,7 +176,7 @@ public class JsonSchemaGeneratorTest {
         assertEquals("#/$defs/string-mixed", items.get(1).get("$ref").asText());
         assertEquals("em", items.get(1).get("properties").get("$name").get("const").asText());
 
-        ObjectNode encoded = generate(new SerializerSettingsBuilder()
+        ObjectNode encoded = generate(SerializerSettings.builder()
             .mixedContentHandling(MixedContentHandling.UTF_8_ENCODING).build());
         JsonNode encodedNote = def(encoded, "note");
         assertEquals("string", encodedNote.get("properties").get("$content").get("type").asText());
@@ -185,7 +185,7 @@ public class JsonSchemaGeneratorTest {
 
     @Test
     public void documentDependentSettings() {
-        ObjectNode singleOrArray = generate(new SerializerSettingsBuilder()
+        ObjectNode singleOrArray = generate(SerializerSettings.builder()
             .jsonStructure(JsonStructure.SINGLE_OR_ARRAY).build());
         JsonNode author = def(singleOrArray, "document").get("properties").get("author");
         assertEquals("#/$defs/personType", author.get("anyOf").get(0).get("$ref").asText());
@@ -194,19 +194,19 @@ public class JsonSchemaGeneratorTest {
         assertEquals("#/$defs/personType",
             def(singleOrArray, "document").get("properties").get("editor").get("$ref").asText());
 
-        ObjectNode simplify = generate(new SerializerSettingsBuilder()
+        ObjectNode simplify = generate(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE).build());
         JsonNode editor = def(simplify, "document").get("properties").get("editor");
         assertEquals("string", editor.get("anyOf").get(0).get("type").asText());
         assertEquals("#/$defs/personType", editor.get("anyOf").get(1).get("$ref").asText());
 
-        ObjectNode namespaces = generate(new SerializerSettingsBuilder()
-            .namespaceHandling(NamespaceDeclaration.ADD).build());
+        ObjectNode namespaces = generate(SerializerSettings.builder()
+            .namespaceDeclaration(NamespaceDeclaration.ADD).build());
         JsonNode person = def(namespaces, "personType");
         assertEquals("string", person.get("properties").get("@xmlns").get("type").asText());
         assertTrue(person.get("patternProperties").has("^@xmlns:"));
 
-        ObjectNode wrapped = generate(new SerializerSettingsBuilder().omitRootElement(false).build());
+        ObjectNode wrapped = generate(SerializerSettings.builder().omitRootElement(false).build());
         assertEquals(List.of("document"), strings(wrapped.get("required")));
         assertEquals("#/$defs/document", wrapped.get("properties").get("document").get("$ref").asText());
     }
@@ -236,7 +236,7 @@ public class JsonSchemaGeneratorTest {
      */
     @Test
     public void fromSerializer() {
-        SerializerSettings settings = new SerializerSettingsBuilder().omitRootElement(false)
+        SerializerSettings settings = SerializerSettings.builder().omitRootElement(false)
             .jsonStructure(JsonStructure.SINGLE_OR_ARRAY).build();
         SerializerStyle style = new SerializerStyle("_", "_xmlns", "#text", "#content", "#name", "#order");
         ObjectNode expected = new JsonSchemaGenerator(xsd, settings, style).generate(DOCUMENT);

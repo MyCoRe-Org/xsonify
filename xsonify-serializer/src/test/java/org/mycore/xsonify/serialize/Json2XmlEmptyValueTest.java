@@ -30,7 +30,7 @@ public class Json2XmlEmptyValueTest {
 
     private static final SerializerSettings KEEP = new SerializerSettings();
 
-    private static final SerializerSettings OMIT = new SerializerSettingsBuilder()
+    private static final SerializerSettings OMIT = SerializerSettings.builder()
         .emptyValueHandling(EmptyValueHandling.OMIT_OPTIONAL)
         .build();
 
@@ -74,13 +74,13 @@ public class Json2XmlEmptyValueTest {
         assertEquals("<root><title>t</title><name kind=\"simple\" /></root>", json2xml(OMIT, """
             { "title": "t", "name": [ { "@kind": "simple" } ] }"""));
         // a fixed attribute json2xml restores isn't content
-        SerializerSettings omitFixed = new SerializerSettingsBuilder().resetTo(OMIT)
+        SerializerSettings omitFixed = OMIT.toBuilder()
             .fixedAttributeHandling(SerializerSettings.FixedAttributeHandling.OMIT_IN_JSON)
             .build();
         assertEquals("<root><title>t</title></root>", json2xml(omitFixed, """
             { "title": "t", "name": [ {} ] }"""));
         // OMIT_FULLY restores nothing: a fixed attribute the JSON sets is a flag
-        SerializerSettings omitFully = new SerializerSettingsBuilder().resetTo(OMIT)
+        SerializerSettings omitFully = OMIT.toBuilder()
             .fixedAttributeHandling(SerializerSettings.FixedAttributeHandling.OMIT_FULLY)
             .build();
         assertEquals("<root><title>t</title><name kind=\"simple\" /></root>", json2xml(omitFully, """
@@ -188,7 +188,7 @@ public class Json2XmlEmptyValueTest {
         assertEquals("<root><title>t</title><keywords>a b</keywords></root>", json2xml(OMIT, """
             { "title": "t", "keywords": ["a", "", "b"] }"""));
         // mixed content as a string: its elements are content
-        SerializerSettings string = new SerializerSettingsBuilder().resetTo(OMIT)
+        SerializerSettings string = OMIT.toBuilder()
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
         assertEquals("<root><title>t</title><abstract><b>important</b></abstract></root>", json2xml(string, """

@@ -17,7 +17,6 @@ import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.JsonStructure;
 import org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
-import org.mycore.xsonify.serialize.SerializerSettingsBuilder;
 import org.mycore.xsonify.serialize.internal.model.JsonChild.Cardinality;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xsd.Xsd;
@@ -38,14 +37,14 @@ public class JsonModelIntegrationTest extends XsdBaseTest {
 
     private static final List<SerializerSettings> SETTINGS = List.of(
         new SerializerSettings(),
-        new SerializerSettingsBuilder()
+        SerializerSettings.builder()
             .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .jsonStructure(JsonStructure.ENFORCE_ARRAY)
             .plainTextHandling(PlainTextHandling.ALWAYS_WRAP)
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
             .build(),
-        new SerializerSettingsBuilder()
+        SerializerSettings.builder()
             .jsonStructure(JsonStructure.SINGLE_OR_ARRAY)
             .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_FULLY)

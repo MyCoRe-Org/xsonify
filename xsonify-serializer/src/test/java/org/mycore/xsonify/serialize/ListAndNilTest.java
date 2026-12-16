@@ -58,7 +58,7 @@ public class ListAndNilTest {
 
     @Test
     public void singleOrArray() throws Exception {
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .jsonStructure(SerializerSettings.JsonStructure.SINGLE_OR_ARRAY).build();
         String xml = "<values xmlns=\"" + NS + "\"><numbers>1 2</numbers><pair>5 6</pair></values>";
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(document(xml));
@@ -92,7 +92,7 @@ public class ListAndNilTest {
         assertEquals(xml, json2xml(json));
 
         // single or array: one element with an empty list
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .jsonStructure(SerializerSettings.JsonStructure.SINGLE_OR_ARRAY).build();
         String numbers = "<values xmlns=\"" + NS + "\"><numbers /></values>";
         ObjectNode numbersJson = new Xml2JsonSerializer(xsd, settings).serialize(document(numbers));

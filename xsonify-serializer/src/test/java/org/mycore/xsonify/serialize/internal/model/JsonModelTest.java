@@ -18,7 +18,6 @@ import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.JsonStructure;
 import org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling;
-import org.mycore.xsonify.serialize.SerializerSettingsBuilder;
 import org.mycore.xsonify.serialize.internal.model.JsonChild.Cardinality;
 import org.mycore.xsonify.serialize.internal.model.JsonKey.PrefixRule;
 import org.mycore.xsonify.serialize.internal.model.JsonType.Content;
@@ -54,7 +53,7 @@ public class JsonModelTest {
             .filter(root -> root.declaration().getName().equals(name("document"))).findFirst().orElseThrow();
         assertEquals(JsonKey.local("document"), document.key());
 
-        JsonModel retain = model(new SerializerSettingsBuilder()
+        JsonModel retain = model(SerializerSettings.builder()
             .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL).build());
         assertEquals(PrefixRule.DOCUMENT_OR_NONE, retain.getRoots().stream()
             .filter(root -> root.declaration().getName().equals(name("document"))).findFirst().orElseThrow()
@@ -161,7 +160,7 @@ public class JsonModelTest {
     public void omittedFixedAttributes() {
         for (FixedAttributeHandling handling : List.of(FixedAttributeHandling.OMIT_IN_JSON,
             FixedAttributeHandling.OMIT_FULLY)) {
-            JsonModel model = model(new SerializerSettingsBuilder().fixedAttributeHandling(handling).build());
+            JsonModel model = model(SerializerSettings.builder().fixedAttributeHandling(handling).build());
             JsonAttribute kind = personType(model).getAttribute(unqualified("kind"));
             assertTrue(kind.omitted());
             assertFalse(kind.required());
@@ -171,7 +170,7 @@ public class JsonModelTest {
 
     @Test
     public void retainPrefixes() {
-        JsonModel model = model(new SerializerSettingsBuilder()
+        JsonModel model = model(SerializerSettings.builder()
             .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL).build());
         JsonType document = model.getType(global("document"));
@@ -193,11 +192,11 @@ public class JsonModelTest {
 
     @Test
     public void jsonStructure() {
-        JsonType enforce = model(new SerializerSettingsBuilder().jsonStructure(JsonStructure.ENFORCE_ARRAY).build())
+        JsonType enforce = model(SerializerSettings.builder().jsonStructure(JsonStructure.ENFORCE_ARRAY).build())
             .getType(global("document"));
         assertEquals(Cardinality.ARRAY, enforce.getChild(name("editor")).cardinality());
 
-        JsonType singleOrArray = model(new SerializerSettingsBuilder()
+        JsonType singleOrArray = model(SerializerSettings.builder()
             .jsonStructure(JsonStructure.SINGLE_OR_ARRAY).build()).getType(global("document"));
         assertEquals(Cardinality.SINGLE_OR_ARRAY, singleOrArray.getChild(name("author")).cardinality());
         assertEquals(Cardinality.SINGLE, singleOrArray.getChild(name("editor")).cardinality());
@@ -205,14 +204,14 @@ public class JsonModelTest {
 
     @Test
     public void textForm() {
-        JsonModel possible = model(new SerializerSettingsBuilder()
+        JsonModel possible = model(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE).build());
         assertEquals(TextForm.VALUE_OR_OBJECT, personType(possible).getTextForm());
         assertEquals(JsonPrimitive.STRING, personType(possible).getValuePrimitive());
         JsonType age = possible.getType(personType(possible).getChild(name("age")).declarations().getFirst());
         assertEquals(TextForm.VALUE, age.getTextForm());
 
-        JsonModel wrap = model(new SerializerSettingsBuilder()
+        JsonModel wrap = model(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.ALWAYS_WRAP).build());
         JsonType wrappedAge = wrap.getType(personType(wrap).getChild(name("age")).declarations().getFirst());
         assertEquals(TextForm.OBJECT, wrappedAge.getTextForm());
@@ -271,11 +270,11 @@ public class JsonModelTest {
 
     @Test
     public void undeclaredTextForm() {
-        assertEquals(TextForm.VALUE_OR_OBJECT, model(new SerializerSettingsBuilder()
+        assertEquals(TextForm.VALUE_OR_OBJECT, model(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE).build()).getUndeclaredTextForm());
-        assertEquals(TextForm.OBJECT, model(new SerializerSettingsBuilder()
+        assertEquals(TextForm.OBJECT, model(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.SIMPLIFY_SIMPLETYPE).build()).getUndeclaredTextForm());
-        assertEquals(TextForm.OBJECT, model(new SerializerSettingsBuilder()
+        assertEquals(TextForm.OBJECT, model(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.ALWAYS_WRAP).build()).getUndeclaredTextForm());
     }
 

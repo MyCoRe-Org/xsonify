@@ -71,7 +71,7 @@ public class JsonSchemaGeneratorIntegrationTest {
     public void allRoots() throws Exception {
         Document xml = load("/xml/bibthk_mods_00005057.xml");
         Xsd xsd = XsdUtil.getXsdFromCatalog(XsdUtil.getXsdSchemaLocation(xml));
-        SerializerSettings settings = new SerializerSettingsBuilder().omitRootElement(false).build();
+        SerializerSettings settings = SerializerSettings.builder().omitRootElement(false).build();
         ObjectNode schema = new JsonSchemaGenerator(xsd, settings).generate();
         assertTrue(schema.has("anyOf"));
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
@@ -163,7 +163,7 @@ public class JsonSchemaGeneratorIntegrationTest {
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)), xml);
         JsonSchemaCheck.xml2json(xsd, change(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
-            .namespaceHandling(NamespaceDeclaration.ADD)), xml);
+            .namespaceDeclaration(NamespaceDeclaration.ADD)), xml);
     }
 
     /**
@@ -276,11 +276,11 @@ public class JsonSchemaGeneratorIntegrationTest {
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)));
         cases.put("no text normalization", change(b -> b.normalizeText(false)));
         cases.put("utf-8 mixed content", change(b -> b.mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)));
-        cases.put("add namespaces", change(b -> b.namespaceHandling(NamespaceDeclaration.ADD)));
-        cases.put("omit namespaces", change(b -> b.namespaceHandling(NamespaceDeclaration.OMIT)));
-        cases.put("add namespaces where declared", change(b -> b.namespaceHandling(NamespaceDeclaration.ADD)
+        cases.put("add namespaces", change(b -> b.namespaceDeclaration(NamespaceDeclaration.ADD)));
+        cases.put("omit namespaces", change(b -> b.namespaceDeclaration(NamespaceDeclaration.OMIT)));
+        cases.put("add namespaces where declared", change(b -> b.namespaceDeclaration(NamespaceDeclaration.ADD)
             .additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.NONE)));
-        cases.put("add namespaces to the root", change(b -> b.namespaceHandling(NamespaceDeclaration.ADD)
+        cases.put("add namespaces to the root", change(b -> b.namespaceDeclaration(NamespaceDeclaration.ADD)
             .additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)));
         cases.put("additional namespaces to the root", change(b -> b
             .additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)));
@@ -288,17 +288,18 @@ public class JsonSchemaGeneratorIntegrationTest {
             change(b -> b.xsAnyNamespaceStrategy(XsAnyNamespaceStrategy.USE_PARENT)));
         cases.put("omit fixed attributes in json",
             change(b -> b.fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)));
+        cases.put("forms", SerializerSettings.forms());
         cases.put("everything document dependent", change(b -> b.omitRootElement(false)
             .jsonStructure(JsonStructure.SINGLE_OR_ARRAY)
             .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)
             .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
-            .namespaceHandling(NamespaceDeclaration.ADD)));
+            .namespaceDeclaration(NamespaceDeclaration.ADD)));
         return cases;
     }
 
-    private static SerializerSettings change(UnaryOperator<SerializerSettingsBuilder> change) {
-        return change.apply(new SerializerSettingsBuilder()).build();
+    private static SerializerSettings change(UnaryOperator<SerializerSettings.Builder> change) {
+        return change.apply(SerializerSettings.builder()).build();
     }
 
     private static Document load(String resource) throws Exception {

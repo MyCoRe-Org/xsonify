@@ -152,20 +152,34 @@ content, and other aspects are handled.
     - `KEEP_ORIGINAL`: Keep attributes as they are.
     - `OMIT_FULLY`: Remove fixed attributes entirely.
     - `OMIT_IN_JSON`: Remove from JSON but restore in XML.
+- **emptyValueHandling**: How JSON to XML handles empty values, e.g. those a cleared form field leaves behind.
+    - `KEEP`: Write empty elements and attributes (default).
+    - `OMIT_OPTIONAL`: Leave out optional empty attributes and empty child elements, unless the parent needs them.
 
 #### Example Usage
 
+Settings are created with a builder, starting from the defaults or from other settings:
+
 ```java
-SerializerSettings settings = new SerializerSettingsBuilder()
+SerializerSettings settings = SerializerSettings.builder()
     .omitRootElement(false)
     .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
-    .namespaceHandling(NamespaceDeclaration.ADD)
+    .namespaceDeclaration(NamespaceDeclaration.ADD)
     .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)
     .jsonStructure(JsonStructure.SCHEMA_BASED)
     .attributePrefixHandling(PrefixHandling.OMIT_IF_NO_CONFLICT)
     .mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)
     .build();
+
+SerializerSettings withoutNormalization = settings.toBuilder().normalizeText(false).build();
 ```
+
+#### Settings for Form Editing
+
+`SerializerSettings.forms()` returns settings for JSON edited in a form built from the JSON Schema, e.g. with
+JSON Forms. Every key has one shape, fixed attributes aren't in the JSON (JSON to XML restores them), mixed content
+is one string with its XML, and JSON to XML leaves out the empty values cleared fields leave behind. Use the same settings for XML to JSON, JSON to XML and the
+JSON Schema.
 
 ### SerializerStyle
 SerializerStyle defines stylistic aspects of the JSON output, such as prefixes and keys used for attributes and text content.
@@ -184,14 +198,14 @@ SerializerStyle defines stylistic aspects of the JSON output, such as prefixes a
   order are appended.
 
 ```java
-SerializerStyle style = new SerializerStyle(
-    "@attr_", // attributePrefix
-    "@ns_",   // xmlnsPrefix
-    "_text",  // textKey
-    "_content", // mixedContentKey
-    "_element", // mixedContentElementNameKey
-    "_order"   // orderKey
-);
+SerializerStyle style = SerializerStyle.builder()
+    .attributePrefix("@attr_")
+    .xmlnsPrefix("@ns_")
+    .textKey("_text")
+    .mixedContentKey("_content")
+    .mixedContentElementNameKey("_element")
+    .orderKey("_order")
+    .build();
 ```
 
 ## Data Types

@@ -122,9 +122,9 @@ public class QualifiedAttributeTest {
      */
     @Test
     public void fixedAttribute() throws Exception {
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
-            .namespaceHandling(NamespaceDeclaration.OMIT)
+            .namespaceDeclaration(NamespaceDeclaration.OMIT)
             .build();
         Document xml = parse("""
             <root xmlns="https://test.com/qualified">
@@ -145,7 +145,7 @@ public class QualifiedAttributeTest {
      */
     @Test
     public void fixedAttributeNextToLocal() throws Exception {
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
             .build();
         Document xml = parse("""

@@ -96,7 +96,7 @@ public class SerializerRegressionTest {
         assertFalse(json.contains("@xmlns"), json);
 
         for (SerializerSettings.PlainTextHandling plainTextHandling : SerializerSettings.PlainTextHandling.values()) {
-            SerializerSettings settings = new SerializerSettingsBuilder()
+            SerializerSettings settings = SerializerSettings.builder()
                 .plainTextHandling(plainTextHandling)
                 .build();
             assertRoundTrip(xml, settings);
@@ -147,7 +147,7 @@ public class SerializerRegressionTest {
             <root xmlns="urn:doc">
               <p:parent xmlns:p="urn:doc" id="1"><item>hello</item></p:parent>
             </root>""");
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .elementPrefixHandling(SerializerSettings.PrefixHandling.RETAIN_ORIGINAL)
             .build();
         ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
@@ -168,8 +168,8 @@ public class SerializerRegressionTest {
                 <p:inner xmlns="urn:other">before<child/>after</p:inner>
               </r:outer>
             </r:root>""");
-        SerializerSettings settings = new SerializerSettingsBuilder()
-            .namespaceHandling(SerializerSettings.NamespaceDeclaration.ADD)
+        SerializerSettings settings = SerializerSettings.builder()
+            .namespaceDeclaration(SerializerSettings.NamespaceDeclaration.ADD)
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
         ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
@@ -191,7 +191,7 @@ public class SerializerRegressionTest {
                 <p:inner>before<other:child ref="q:name"><other:local xmlns:other="urn:local"/></other:child>after</p:inner>
               </outer>
             </root>""");
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
         ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
@@ -212,7 +212,7 @@ public class SerializerRegressionTest {
             <r:root xmlns:r="urn:root" xmlns:p="urn:x">
               <r:outer><p:inner>before<child/>after</p:inner></r:outer>
             </r:root>""");
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .build();
         ObjectNode json = JsonSchemaCheck.xml2json(schema, settings, xml);
@@ -233,7 +233,7 @@ public class SerializerRegressionTest {
                 <p:inner>before<child><q:local xmlns:q="urn:local" ref="q:value"/></child>after</p:inner>
               </outer>
             </root>""");
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .mixedContentHandling(SerializerSettings.MixedContentHandling.UTF_8_ENCODING)
             .additionalNamespaceDeclarationStrategy(SerializerSettings.AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)
             .build();
@@ -267,7 +267,7 @@ public class SerializerRegressionTest {
             {"$order":["topic","geographic","topic"],"topic":["a","c"],"geographic":["b"]}""",
             json.get("subject").toString());
         for (SerializerSettings.PlainTextHandling plainTextHandling : SerializerSettings.PlainTextHandling.values()) {
-            SerializerSettings settings = new SerializerSettingsBuilder()
+            SerializerSettings settings = SerializerSettings.builder()
                 .plainTextHandling(plainTextHandling)
                 .build();
             assertRoundTrip(xml, settings);
@@ -363,19 +363,7 @@ public class SerializerRegressionTest {
                 <link href="https://example.org/?a=1&amp;b=&quot;2&quot;">Die </link>
               </extension>
             </root>""");
-        SerializerSettings settings = new SerializerSettings(
-            SerializerSettings.DEFAULT_OMIT_ROOT_ELEMENT,
-            SerializerSettings.DEFAULT_NAMESPACE_HANDLING,
-            false,
-            SerializerSettings.DEFAULT_ELEMENT_PREFIX_HANDLING,
-            SerializerSettings.DEFAULT_ATTRIBUTE_PREFIX_HANDLING,
-            SerializerSettings.DEFAULT_JSON_STRUCTURE,
-            SerializerSettings.DEFAULT_PLAIN_TEXT_HANDLING,
-            SerializerSettings.DEFAULT_MIXED_CONTENT_HANDLING,
-            SerializerSettings.DEFAULT_ADDITIONAL_NAMESPACE_DECLARATION_STRATEGY,
-            SerializerSettings.DEFAULT_XS_ANY_NAMESPACE_STRATEGY,
-            SerializerSettings.DEFAULT_FIXED_ATTRIBUTE_HANDLING,
-            SerializerSettings.DEFAULT_EMPTY_VALUE_HANDLING);
+        SerializerSettings settings = SerializerSettings.builder().normalizeText(false).build();
 
         ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,

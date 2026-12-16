@@ -9,6 +9,8 @@ import static org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling.
 import static org.mycore.xsonify.serialize.SerializerSettings.PrefixHandling.OMIT_IF_NO_CONFLICT;
 import static org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStrategy.USE_EMPTY;
 
+import java.util.Objects;
+
 /**
  * Provides a comprehensive configuration mechanism for the xml2json/json2xml
  * serialization process. This configuration details how various aspects of the XML content should be
@@ -22,7 +24,7 @@ import static org.mycore.xsonify.serialize.SerializerSettings.XsAnyNamespaceStra
  * @param jsonStructure                          Defines the strategy for structuring the resulting JSON.
  * @param plainTextHandling                      Specifies how plain text content is handled in the resulting JSON.
  * @param mixedContentHandling                   Specifies how to handle mixed content once it's detected.
- * @param additionalNamespaceDeclarationStrategy Specifies how to optimize namespaces declaration if the namespace information is omitted (namespaceHandling is set to OMIT)
+ * @param additionalNamespaceDeclarationStrategy Specifies how to optimize namespaces declaration if the namespace information is omitted (namespaceDeclaration is set to OMIT)
  * @param xsAnyNamespaceStrategy                 Strategy for applying namespaces in 'xs:any' content if namespace declaration is omitted.
  * @param fixedAttributeHandling                 Defines handling for fixed attributes.
  * @param emptyValueHandling                     Specifies whether json2xml writes empty values of optional elements
@@ -41,6 +43,23 @@ public record SerializerSettings(
     XsAnyNamespaceStrategy xsAnyNamespaceStrategy,
     FixedAttributeHandling fixedAttributeHandling,
     EmptyValueHandling emptyValueHandling) {
+
+    /**
+     * Checks that no setting is null. The canonical constructor changes whenever a setting is added: use
+     * {@link #builder()} or {@link #toBuilder()} to create settings.
+     */
+    public SerializerSettings {
+        Objects.requireNonNull(namespaceDeclaration, "namespaceDeclaration");
+        Objects.requireNonNull(elementPrefixHandling, "elementPrefixHandling");
+        Objects.requireNonNull(attributePrefixHandling, "attributePrefixHandling");
+        Objects.requireNonNull(jsonStructure, "jsonStructure");
+        Objects.requireNonNull(plainTextHandling, "plainTextHandling");
+        Objects.requireNonNull(mixedContentHandling, "mixedContentHandling");
+        Objects.requireNonNull(additionalNamespaceDeclarationStrategy, "additionalNamespaceDeclarationStrategy");
+        Objects.requireNonNull(xsAnyNamespaceStrategy, "xsAnyNamespaceStrategy");
+        Objects.requireNonNull(fixedAttributeHandling, "fixedAttributeHandling");
+        Objects.requireNonNull(emptyValueHandling, "emptyValueHandling");
+    }
 
     /**
      * Determines if XML namespaces are represented in the JSON output. This does not affect namespace prefixes. See
@@ -277,7 +296,7 @@ public record SerializerSettings(
 
     // Default values.
     public static final boolean DEFAULT_OMIT_ROOT_ELEMENT = true;
-    public static final NamespaceDeclaration DEFAULT_NAMESPACE_HANDLING = ADD_IF_XS_ANY;
+    public static final NamespaceDeclaration DEFAULT_NAMESPACE_DECLARATION = ADD_IF_XS_ANY;
     public static final boolean DEFAULT_NORMALIZE_TEXT = true;
     public static final PrefixHandling DEFAULT_ELEMENT_PREFIX_HANDLING = OMIT_IF_NO_CONFLICT;
     public static final PrefixHandling DEFAULT_ATTRIBUTE_PREFIX_HANDLING = OMIT_IF_NO_CONFLICT;
@@ -296,7 +315,7 @@ public record SerializerSettings(
     public SerializerSettings() {
         this(
             DEFAULT_OMIT_ROOT_ELEMENT,
-            DEFAULT_NAMESPACE_HANDLING,
+            DEFAULT_NAMESPACE_DECLARATION,
             DEFAULT_NORMALIZE_TEXT,
             DEFAULT_ELEMENT_PREFIX_HANDLING,
             DEFAULT_ATTRIBUTE_PREFIX_HANDLING,
@@ -307,6 +326,163 @@ public record SerializerSettings(
             DEFAULT_XS_ANY_NAMESPACE_STRATEGY,
             DEFAULT_FIXED_ATTRIBUTE_HANDLING,
             DEFAULT_EMPTY_VALUE_HANDLING);
+    }
+
+    /**
+     * Settings for JSON edited in a form, e.g. one built with JSON Forms from the schema of
+     * {@link JsonSchemaGenerator}: the JSON is kept as simple as possible, and json2xml accepts what a form sends
+     * back. They differ from the defaults in:
+     * <ul>
+     *     <li>{@link FixedAttributeHandling#OMIT_IN_JSON}: fixed attributes aren't in the JSON, so the form neither
+     *     shows nor sends them; json2xml restores them.</li>
+     *     <li>{@link MixedContentHandling#UTF_8_ENCODING}: mixed content is one string with the XML of the content,
+     *     which a text field or a rich text editor can edit, not a structure of texts and elements.</li>
+     *     <li>{@link EmptyValueHandling#OMIT_OPTIONAL}: json2xml leaves out the empty values a cleared field
+     *     leaves behind.</li>
+     * </ul>
+     * <p>
+     * The settings which give every key one shape, which a form needs, are named explicitly, so a change of the
+     * defaults doesn't change these settings: {@link JsonStructure#SCHEMA_BASED} (single value or array by the
+     * schema, not by the document), {@link PlainTextHandling#SIMPLIFY_SIMPLETYPE} and
+     * {@link PrefixHandling#OMIT_IF_NO_CONFLICT} for elements and attributes (keys don't depend on the prefixes of
+     * the document).
+     * </p>
+     * <p>
+     * Use the same settings for xml2json, json2xml and the JSON Schema.
+     * </p>
+     *
+     * @return the settings for form editing
+     */
+    public static SerializerSettings forms() {
+        return builder()
+            .elementPrefixHandling(PrefixHandling.OMIT_IF_NO_CONFLICT)
+            .attributePrefixHandling(PrefixHandling.OMIT_IF_NO_CONFLICT)
+            .jsonStructure(JsonStructure.SCHEMA_BASED)
+            .plainTextHandling(PlainTextHandling.SIMPLIFY_SIMPLETYPE)
+            .mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)
+            .fixedAttributeHandling(FixedAttributeHandling.OMIT_IN_JSON)
+            .emptyValueHandling(EmptyValueHandling.OMIT_OPTIONAL)
+            .build();
+    }
+
+    /**
+     * @return a builder starting with the default settings
+     */
+    public static Builder builder() {
+        return new Builder(new SerializerSettings());
+    }
+
+    /**
+     * @return a builder starting with these settings
+     */
+    public Builder toBuilder() {
+        return new Builder(this);
+    }
+
+    /**
+     * Builds {@link SerializerSettings}. Each method sets the setting of the same name.
+     */
+    public static final class Builder {
+
+        private boolean omitRootElement;
+        private NamespaceDeclaration namespaceDeclaration;
+        private boolean normalizeText;
+        private PrefixHandling elementPrefixHandling;
+        private PrefixHandling attributePrefixHandling;
+        private JsonStructure jsonStructure;
+        private PlainTextHandling plainTextHandling;
+        private MixedContentHandling mixedContentHandling;
+        private AdditionalNamespaceDeclarationStrategy additionalNamespaceDeclarationStrategy;
+        private XsAnyNamespaceStrategy xsAnyNamespaceStrategy;
+        private FixedAttributeHandling fixedAttributeHandling;
+        private EmptyValueHandling emptyValueHandling;
+
+        private Builder(SerializerSettings settings) {
+            this.omitRootElement = settings.omitRootElement();
+            this.namespaceDeclaration = settings.namespaceDeclaration();
+            this.normalizeText = settings.normalizeText();
+            this.elementPrefixHandling = settings.elementPrefixHandling();
+            this.attributePrefixHandling = settings.attributePrefixHandling();
+            this.jsonStructure = settings.jsonStructure();
+            this.plainTextHandling = settings.plainTextHandling();
+            this.mixedContentHandling = settings.mixedContentHandling();
+            this.additionalNamespaceDeclarationStrategy = settings.additionalNamespaceDeclarationStrategy();
+            this.xsAnyNamespaceStrategy = settings.xsAnyNamespaceStrategy();
+            this.fixedAttributeHandling = settings.fixedAttributeHandling();
+            this.emptyValueHandling = settings.emptyValueHandling();
+        }
+
+        public Builder omitRootElement(boolean omitRootElement) {
+            this.omitRootElement = omitRootElement;
+            return this;
+        }
+
+        public Builder namespaceDeclaration(NamespaceDeclaration namespaceDeclaration) {
+            this.namespaceDeclaration = namespaceDeclaration;
+            return this;
+        }
+
+        public Builder normalizeText(boolean normalizeText) {
+            this.normalizeText = normalizeText;
+            return this;
+        }
+
+        public Builder elementPrefixHandling(PrefixHandling elementPrefixHandling) {
+            this.elementPrefixHandling = elementPrefixHandling;
+            return this;
+        }
+
+        public Builder attributePrefixHandling(PrefixHandling attributePrefixHandling) {
+            this.attributePrefixHandling = attributePrefixHandling;
+            return this;
+        }
+
+        public Builder jsonStructure(JsonStructure jsonStructure) {
+            this.jsonStructure = jsonStructure;
+            return this;
+        }
+
+        public Builder plainTextHandling(PlainTextHandling plainTextHandling) {
+            this.plainTextHandling = plainTextHandling;
+            return this;
+        }
+
+        public Builder mixedContentHandling(MixedContentHandling mixedContentHandling) {
+            this.mixedContentHandling = mixedContentHandling;
+            return this;
+        }
+
+        public Builder additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy strategy) {
+            this.additionalNamespaceDeclarationStrategy = strategy;
+            return this;
+        }
+
+        public Builder xsAnyNamespaceStrategy(XsAnyNamespaceStrategy xsAnyNamespaceStrategy) {
+            this.xsAnyNamespaceStrategy = xsAnyNamespaceStrategy;
+            return this;
+        }
+
+        public Builder fixedAttributeHandling(FixedAttributeHandling fixedAttributeHandling) {
+            this.fixedAttributeHandling = fixedAttributeHandling;
+            return this;
+        }
+
+        public Builder emptyValueHandling(EmptyValueHandling emptyValueHandling) {
+            this.emptyValueHandling = emptyValueHandling;
+            return this;
+        }
+
+        /**
+         * @return the settings
+         * @throws NullPointerException if a setting is null
+         */
+        public SerializerSettings build() {
+            return new SerializerSettings(omitRootElement, namespaceDeclaration, normalizeText,
+                elementPrefixHandling, attributePrefixHandling, jsonStructure, plainTextHandling,
+                mixedContentHandling, additionalNamespaceDeclarationStrategy, xsAnyNamespaceStrategy,
+                fixedAttributeHandling, emptyValueHandling);
+        }
+
     }
 
 }

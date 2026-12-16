@@ -66,12 +66,12 @@ public class SerializerIntegrationTest {
         Xsd xsd = XsdUtil.getXsdFromCatalog(schemaLocation);
 
         // to json
-        SerializerSettings settings = new SerializerSettingsBuilder()
+        SerializerSettings settings = SerializerSettings.builder()
             .omitRootElement(false)
             .elementPrefixHandling(SerializerSettings.PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(SerializerSettings.PrefixHandling.RETAIN_ORIGINAL)
             .additionalNamespaceDeclarationStrategy(SerializerSettings.AdditionalNamespaceDeclarationStrategy.NONE)
-            //.namespaceHandling(SerializerSettings.NamespaceDeclaration.ADD)
+            //.namespaceDeclaration(SerializerSettings.NamespaceDeclaration.ADD)
             //.plainTextHandling(SerializerSettings.PlainTextHandling.SIMPLIFY_OR_WRAP)
             //.jsonStructure(SerializerSettings.JsonStructure.SCHEMA_BASED)
 
@@ -182,14 +182,14 @@ public class SerializerIntegrationTest {
         Xsd xsd = XsdUtil.getXsdFromCatalog(schemaLocation);
 
         SerializerSettings defaults = new SerializerSettings();
-        Function<UnaryOperator<SerializerSettingsBuilder>, SerializerSettings> settings
-            = change -> change.apply(new SerializerSettingsBuilder().resetTo(defaults)).build();
+        Function<UnaryOperator<SerializerSettings.Builder>, SerializerSettings> settings
+            = change -> change.apply(defaults.toBuilder()).build();
 
         // full include: root element, original prefixes and namespaces -> no root name and namespaces required
         test(xmlDocument, xsd, null, new ArrayList<>(), orderRetained, settings.apply(b -> b
             .omitRootElement(false)
             .elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
-            .namespaceHandling(NamespaceDeclaration.ADD)));
+            .namespaceDeclaration(NamespaceDeclaration.ADD)));
 
         Map<String, SerializerSettings> cases = new LinkedHashMap<>();
         cases.put("default", defaults);
@@ -213,14 +213,14 @@ public class SerializerIntegrationTest {
         cases.put("utf-8 mixed content",
             settings.apply(b -> b.mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)));
         // namespaces
-        cases.put("add namespaces", settings.apply(b -> b.namespaceHandling(NamespaceDeclaration.ADD)));
+        cases.put("add namespaces", settings.apply(b -> b.namespaceDeclaration(NamespaceDeclaration.ADD)));
         cases.put("move namespaces to root", settings.apply(
             b -> b.additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.MOVE_TO_ROOT)));
         cases.put("keep namespace declarations", settings.apply(
             b -> b.additionalNamespaceDeclarationStrategy(AdditionalNamespaceDeclarationStrategy.NONE)));
         if (omitXsAnyNamespaces != null) {
             cases.put("omit namespaces, xs:any " + omitXsAnyNamespaces, settings.apply(b -> b
-                .namespaceHandling(NamespaceDeclaration.OMIT)
+                .namespaceDeclaration(NamespaceDeclaration.OMIT)
                 .xsAnyNamespaceStrategy(omitXsAnyNamespaces)));
         }
         for (Map.Entry<String, SerializerSettings> testCase : cases.entrySet()) {
