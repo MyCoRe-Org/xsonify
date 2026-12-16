@@ -28,6 +28,7 @@ import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
+import org.mycore.xsonify.xsd.XsdRegex;
 import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition;
 import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition.Facet;
 
@@ -56,13 +57,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *     <li>Of the attributes of XML Schema instance, {@code xsi:schemaLocation} and
  *     {@code xsi:noNamespaceSchemaLocation} are allowed on the root element, {@code xsi:nil} on nillable elements.
  *     {@code xsi:type} isn't allowed: xsonify serializes an element with its declared type.</li>
- *     <li>Patterns ({@code xs:pattern}) are not checked.</li>
- *     <li>Enumerations and length facets are checked against the string xml2json writes, not against the value
- *     after the {@code xs:whiteSpace} facet of the type. Attribute values are written unchanged, element texts
+ *     <li>Patterns ({@code xs:pattern}) are translated into regular expressions of ECMAScript by {@link XsdRegex},
+ *     with its limits; a pattern it can't translate isn't checked. Patterns of lists and unions aren't checked, and
+ *     neither are patterns of types with an enumeration: it lists only the values which are valid for the type.</li>
+ *     <li>Enumerations, length facets and patterns are checked against the string xml2json writes, not against the
+ *     value after the {@code xs:whiteSpace} facet of the type. Attribute values are written unchanged, element texts
  *     unchanged unless {@link SerializerSettings#normalizeText()} is set. A valid value with whitespace its type
- *     collapses, e.g. a token with a leading space, therefore fails these checks. The other way round,
+ *     collapses, e.g. a token with a leading space, therefore fails an enumeration or a length facet; patterns of
+ *     such types allow whitespace around the value, but not runs of whitespace inside. The other way round,
  *     {@code normalizeText} collapses whitespace of {@code xs:string} texts, which can make a valid text too short for
- *     its length facets.</li>
+ *     its length facets, or fail its pattern or enumeration if they need the whitespace, e.g. two spaces in a
+ *     row.</li>
+ *     <li>Default and fixed values of elements aren't taken into account: an empty element with one is valid, but its
+ *     empty string fails an enumeration, a minimum length or a pattern of its type.</li>
  *     <li>The content of a nillable element isn't required, whether the element has {@code xsi:nil} or not.</li>
  *     <li>An element declared more than once in the content model with different types is rejected by both
  *     serializers, so its key allows no value.</li>
@@ -84,6 +91,11 @@ public final class JsonSchemaGenerator {
     public static final String XSD_KEYWORD = "x-xsd";
 
     private static final JsonNodeFactory FACTORY = JsonNodeFactory.instance;
+
+    // the patterns of xs:Name and xs:NCName, as Xerces reports them
+    private static final String NAME_PATTERN = "\\i\\c*";
+
+    private static final String NCNAME_PATTERN = "[\\i-[:]][\\c-[:]]*";
 
     // the length of these types isn't counted in characters
     private static final Set<String> BINARY_TYPES = Set.of("hexBinary", "base64Binary");
@@ -562,20 +574,24 @@ public final class JsonSchemaGenerator {
 
         /**
          * The value of a text or an attribute, with the enumeration and the facets of its simple type. A named simple
-         * type which isn't built-in gets a definition.
+         * type which isn't built-in gets a definition, and so does a built-in type with a pattern, e.g.
+         * {@code xs:NCName}: its pattern is long.
          */
         private ObjectNode valueSchema(XsdSimpleTypeDefinition type) {
             if (type == null) {
                 return FACTORY.objectNode();
             }
-            if (type.getName() != null && !type.isBuiltIn()) {
+            if (type.getName() != null) {
                 String name = valueDefs.get(type);
-                if (name == null) {
+                if (name != null) {
+                    return ref(name);
+                }
+                if (!type.isBuiltIn() || pattern(type) != null) {
                     name = uniqueName(type.getName().local());
                     valueDefs.put(type, name);
                     defs.set(name, inlineValueSchema(type));
+                    return ref(name);
                 }
-                return ref(name);
             }
             return inlineValueSchema(type);
         }
@@ -594,7 +610,7 @@ public final class JsonSchemaGenerator {
             List<String> enumeration = type.getEnumeration();
             if (!enumeration.isEmpty()) {
                 ArrayNode values = FACTORY.arrayNode();
-                enumeration.forEach(value -> values.add(primitive.toJson(value)));
+                validValues(type).forEach(value -> values.add(primitive.toJson(value)));
                 ObjectNode enumSchema = FACTORY.objectNode();
                 enumSchema.set("enum", values);
                 return enumSchema;
@@ -609,6 +625,10 @@ public final class JsonSchemaGenerator {
                 putInteger(schema, "minLength", length != null ? length : type.getFacet(Facet.MIN_LENGTH));
                 putInteger(schema, "maxLength", length != null ? length : type.getFacet(Facet.MAX_LENGTH));
             }
+            String pattern = pattern(type);
+            if (pattern != null) {
+                schema.put("pattern", pattern);
+            }
             if (JsonPrimitive.isFloatingPoint(type)) {
                 // INF, -INF and NaN have no JSON number
                 ObjectNode special = FACTORY.objectNode();
@@ -619,13 +639,43 @@ public final class JsonSchemaGenerator {
         }
 
         /**
+         * The values of the enumeration of a type which are valid for the type: an inherited enumeration can have
+         * values which fail a pattern or a length facet the type adds.
+         */
+        private static List<String> validValues(XsdSimpleTypeDefinition type) {
+            return type.getEnumeration().stream().filter(type::isValid).toList();
+        }
+
+        /**
+         * The patterns of an atomic type whose values are strings, translated into one regular expression of
+         * ECMAScript, see {@link XsdRegex}. Lists and unions get none: the pattern of a list is for the whole list,
+         * which is an array in JSON, and the value of a union can be another JSON type. A type which collapses
+         * whitespace allows whitespace around the value, as XML Schema does.
+         *
+         * @return the pattern, or null if the type has none or none could be translated
+         */
+        private static String pattern(XsdSimpleTypeDefinition type) {
+            if (type.getVariety() != XsdSimpleTypeDefinition.Variety.ATOMIC || JsonPrimitive.isList(type)
+                || JsonPrimitive.of(type) != JsonPrimitive.STRING || !type.getEnumeration().isEmpty()) {
+                return null;
+            }
+            List<String> patterns = new ArrayList<>(type.getPatterns());
+            if (patterns.contains(NCNAME_PATTERN)) {
+                // implied, and as long
+                patterns.remove(NAME_PATTERN);
+            }
+            boolean collapse = type.getWhiteSpace() == XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE;
+            return patterns.isEmpty() ? null : XsdRegex.toEcmaScript(patterns, collapse).orElse(null);
+        }
+
+        /**
          * A list is an array of its items. The length facets count the items, an enumeration lists whole lists.
          */
         private ObjectNode listSchema(XsdSimpleTypeDefinition type, JsonPrimitive primitive) {
             List<String> enumeration = type.getEnumeration();
             if (!enumeration.isEmpty()) {
                 ArrayNode values = FACTORY.arrayNode();
-                enumeration.forEach(value -> values.add(primitive.toJsonList(value)));
+                validValues(type).forEach(value -> values.add(primitive.toJsonList(value)));
                 ObjectNode enumSchema = FACTORY.objectNode();
                 enumSchema.set("enum", values);
                 return enumSchema;

@@ -247,6 +247,56 @@ public class JsonSchemaGeneratorTest {
         assertEquals(expected, new JsonSchemaGenerator(new Xml2JsonSerializer(json2xml)).generate(DOCUMENT));
     }
 
+    @Test
+    public void patterns() throws Exception {
+        Xsd patternXsd = XsdUtil.getXsdFromResource("patternTest.xsd");
+        ObjectNode schema = new JsonSchemaGenerator(patternXsd)
+            .generate(new XmlExpandedName("root", "https://test.com/pattern"));
+        assertEquals("^(?:\\p{Nd}{4}-\\p{Nd}{4}-\\p{Nd}{4}-\\p{Nd}{3}[\\p{Nd}X])$",
+            def(schema, "orcid").get("pattern").asText());
+        // both patterns, one as a lookahead
+        assertTrue(def(schema, "testOrcid").get("pattern").asText().startsWith("^(?=(?:"));
+        // no pattern besides an enumeration or for a number
+        assertNull(def(schema, "color").get("pattern"));
+        assertEquals(List.of("red", "green"), strings(def(schema, "color").get("enum")));
+        // only the values of the enumeration which match the pattern
+        assertEquals(List.of("red"), strings(def(schema, "redColor").get("enum")));
+        assertNull(def(schema, "year").get("pattern"));
+        // a list checks the pattern of its items
+        assertEquals("#/$defs/orcid", def(schema, "orcids").get("items").get("$ref").asText());
+        // built-in types with a pattern get a definition
+        JsonNode root = def(schema, "root").get("properties");
+        assertEquals("#/$defs/ID", root.get("@id").get("$ref").asText());
+        assertTrue(def(schema, "ID").has("pattern"));
+        assertEquals("#/$defs/language", root.get("@lang").get("$ref").asText());
+        // an anonymous type is inline
+        assertEquals(5, root.get("@key").get("maxLength").asInt());
+        assertTrue(root.get("@key").has("pattern"));
+
+        assertValid(schema, """
+            {"orcid": "0000-0002-1825-0097", "testOrcid": "0000-0002-1825-009X", "color": "red", "year": 2026,
+             "orcids": ["0000-0002-1825-0097", "1234-5678-9012-3456"], "@id": "a1", "@lang": "de-DE",
+             "@key": "abc"}""");
+        assertInvalid(schema, """
+            {"orcid": "0000-0002-1825-009"}""");
+        assertInvalid(schema, """
+            {"testOrcid": "1234-5678-9012-3456"}""");
+        assertInvalid(schema, """
+            {"orcids": ["0000-0002-1825-0097", "x"]}""");
+        // an NCName doesn't start with a digit or contain a colon
+        assertInvalid(schema, """
+            {"@id": "1a"}""");
+        assertInvalid(schema, """
+            {"@key": "a:b"}""");
+        assertInvalid(schema, """
+            {"@lang": "toolonglanguage"}""");
+        // xs:language collapses whitespace, xs:string doesn't
+        assertValid(schema, """
+            {"@lang": " de-DE\\n", "@key": " abc "}""");
+        assertInvalid(schema, """
+            {"orcid": " 0000-0002-1825-0097"}""");
+    }
+
     private static ObjectNode generate(SerializerSettings settings) {
         return new JsonSchemaGenerator(xsd, settings).generate(DOCUMENT);
     }

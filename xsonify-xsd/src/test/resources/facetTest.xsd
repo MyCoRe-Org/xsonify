@@ -68,6 +68,21 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <!-- alternatives of one step -->
+  <xs:simpleType name="isbnOrIssn">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\d{13}"/>
+      <xs:pattern value="\d{4}-\d{3}[\dX]"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- adds a pattern to the inherited one -->
+  <xs:simpleType name="issn">
+    <xs:restriction base="isbnOrIssn">
+      <xs:pattern value=".*-.*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:element name="root">
     <xs:complexType>
       <xs:sequence>
@@ -82,6 +97,12 @@
         <xs:element name="twoColors" type="twoColors"/>
         <xs:element name="byte" type="xs:byte"/>
         <xs:element name="string" type="xs:string"/>
+        <xs:element name="isbnOrIssn" type="isbnOrIssn"/>
+        <xs:element name="issn" type="issn"/>
+        <xs:element name="ncName" type="xs:NCName"/>
+        <xs:element name="id" type="xs:ID"/>
+        <xs:element name="normalized" type="xs:normalizedString"/>
+        <xs:element name="language" type="xs:language"/>
         <xs:element name="anonymous">
           <xs:simpleType>
             <xs:restriction base="xs:string">

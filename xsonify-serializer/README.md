@@ -86,8 +86,9 @@ ObjectNode modsSchema = generator.generate(new XmlExpandedName("mods", "http://w
 
 Types used more than once are defined under `$defs`, recursive types are referenced with `$ref`. The names of the
 definitions can change when the XML schema changes, so don't reference them from outside the generated schema. The
-schema checks keys, single values and arrays, required keys, JSON types, enumerations, fixed values, ranges and
-lengths.
+schema checks keys, single values and arrays, required keys, JSON types, enumerations, fixed values, ranges,
+lengths and patterns. Patterns (`xs:pattern`) are translated into regular expressions of ECMAScript (`XsdRegex` in
+xsonify-xsd), so validators like Ajv in the browser check them; a pattern which can't be translated is left out.
 
 The JSON Schema describes the output of XML to JSON for valid documents, not everything JSON to XML accepts: JSON to
 XML is more lenient, e.g. it finds an element by its local name whether the key has a prefix or not. Some parts are
@@ -97,8 +98,11 @@ checked loosely or not at all:
   (`SINGLE_OR_ARRAY`), a value which is plain or an object (`SIMPLIFY_IF_POSSIBLE`), namespace declarations and the
   order key,
 - content of `xs:any` and attributes of `xs:anyAttribute`,
-- patterns (`xs:pattern`),
-- enumerations and lengths are checked against the string as written, not after the `xs:whiteSpace` facet of the type.
+- patterns of lists and unions; categories like `\p{L}` use the Unicode version of the validator, Xerces an older one,
+- enumerations, lengths and patterns are checked against the string as written, not after the `xs:whiteSpace` facet
+  of the type (patterns of types which collapse whitespace allow whitespace around the value),
+- default and fixed values of elements: an empty element with one is valid, but its empty string can fail the checks
+  of its type.
 
 See the Javadoc of `JsonSchemaGenerator` for the details.
 

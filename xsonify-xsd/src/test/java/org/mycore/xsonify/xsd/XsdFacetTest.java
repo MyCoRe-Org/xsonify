@@ -1,6 +1,7 @@
 package org.mycore.xsonify.xsd;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -80,6 +81,50 @@ public class XsdFacetTest {
         for (Facet facet : Facet.values()) {
             assertNull(string.getFacet(facet), facet.name());
         }
+    }
+
+    @Test
+    public void patterns() {
+        // the alternatives of one step are joined
+        assertEquals(List.of("\\d{13}|\\d{4}-\\d{3}[\\dX]"), type("isbnOrIssn").getPatterns());
+        // each step adds one pattern
+        List<String> issn = type("issn").getPatterns();
+        assertEquals(2, issn.size());
+        assertTrue(issn.contains(".*-.*"));
+        assertTrue(issn.contains("\\d{13}|\\d{4}-\\d{3}[\\dX]"));
+        // built-in types: a pattern facet or a pattern Xerces checks without a facet
+        // xs:NCName with the pattern of xs:Name it is derived from
+        assertEquals(List.of("\\i\\c*", "[\\i-[:]][\\c-[:]]*"), type("ncName").getPatterns());
+        assertEquals(1, type("language").getPatterns().size());
+        // not reported by Xerces for xs:ID, taken from xs:NCName
+        assertEquals(List.of("\\i\\c*", "[\\i-[:]][\\c-[:]]*"), type("id").getPatterns());
+        assertTrue(type("string").getPatterns().isEmpty());
+    }
+
+    @Test
+    public void valid() {
+        // the inherited enumeration has green, but it is too long
+        assertTrue(type("shortColor").isValid("red"));
+        assertFalse(type("shortColor").isValid("green"));
+        assertFalse(type("color").isValid("yellow"));
+        // a pattern of a step and of the step before
+        assertTrue(type("issn").isValid("1234-567X"));
+        assertFalse(type("issn").isValid("1234567890123"));
+        // after collapsing whitespace
+        assertTrue(type("language").isValid(" de-DE "));
+        assertFalse(type("ncName").isValid("a:b"));
+        // a list
+        assertTrue(type("twoColors").isValid("red blue"));
+        assertFalse(type("twoColors").isValid("red blue green"));
+    }
+
+    @Test
+    public void whiteSpace() {
+        assertEquals(XsdSimpleTypeDefinition.WhiteSpace.PRESERVE, type("string").getWhiteSpace());
+        assertEquals(XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE, type("language").getWhiteSpace());
+        // inherited
+        assertEquals(XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE, type("id").getWhiteSpace());
+        assertEquals(XsdSimpleTypeDefinition.WhiteSpace.REPLACE, type("normalized").getWhiteSpace());
     }
 
     @Test

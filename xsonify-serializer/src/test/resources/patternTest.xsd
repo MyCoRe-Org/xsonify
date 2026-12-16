@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://test.com/pattern"
+           xmlns="https://test.com/pattern" elementFormDefault="qualified">
+
+  <xs:simpleType name="orcid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\d{4}-\d{4}-\d{4}-\d{3}[\dX]"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- the pattern of orcid and its own -->
+  <xs:simpleType name="testOrcid">
+    <xs:restriction base="orcid">
+      <xs:pattern value="0000-.*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- the enumeration is checked instead -->
+  <xs:simpleType name="color">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z]+"/>
+      <xs:enumeration value="red"/>
+      <xs:enumeration value="green"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- the pattern leaves only red of the inherited enumeration -->
+  <xs:simpleType name="redColor">
+    <xs:restriction base="color">
+      <xs:pattern value="r.*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- a number in JSON -->
+  <xs:simpleType name="year">
+    <xs:restriction base="xs:int">
+      <xs:pattern value="\d{4}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="orcids">
+    <xs:list itemType="orcid"/>
+  </xs:simpleType>
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="orcid" type="orcid" minOccurs="0"/>
+        <xs:element name="testOrcid" type="testOrcid" minOccurs="0"/>
+        <xs:element name="color" type="color" minOccurs="0"/>
+        <xs:element name="redColor" type="redColor" minOccurs="0"/>
+        <xs:element name="year" type="year" minOccurs="0"/>
+        <xs:element name="orcids" type="orcids" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="id" type="xs:ID"/>
+      <xs:attribute name="lang" type="xs:language"/>
+      <xs:attribute name="key">
+        <xs:simpleType>
+          <xs:restriction base="xs:NCName">
+            <xs:maxLength value="5"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

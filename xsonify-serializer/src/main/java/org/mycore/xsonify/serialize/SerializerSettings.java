@@ -348,7 +348,9 @@ public record SerializerSettings(
      * the document).
      * </p>
      * <p>
-     * Use the same settings for xml2json, json2xml and the JSON Schema.
+     * Use the same settings for xml2json, json2xml and the JSON Schema. The form should remove the key of a cleared
+     * field, as the renderers of JSON Forms do: json2xml leaves out an optional empty value, but the JSON Schema
+     * describes valid documents, so an empty string can fail the pattern or enumeration of its type.
      * </p>
      *
      * @return the settings for form editing

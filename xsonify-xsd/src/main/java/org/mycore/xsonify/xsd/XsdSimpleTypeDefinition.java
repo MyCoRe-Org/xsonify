@@ -3,7 +3,12 @@ package org.mycore.xsonify.xsd;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.xerces.impl.dv.InvalidDatatypeValueException;
+import org.apache.xerces.impl.dv.ValidatedInfo;
+import org.apache.xerces.impl.dv.XSSimpleType;
+import org.apache.xerces.impl.validation.ValidationState;
 import org.apache.xerces.xs.StringList;
+import org.apache.xerces.xs.XSConstants;
 import org.apache.xerces.xs.XSObjectList;
 import org.apache.xerces.xs.XSSimpleTypeDefinition;
 import org.apache.xerces.xs.XSTypeDefinition;
@@ -36,6 +41,25 @@ public final class XsdSimpleTypeDefinition {
          * A value of one of the member types.
          */
         UNION
+    }
+
+    /**
+     * The values of the {@code xs:whiteSpace} facet: how whitespace in a value is normalized before it is checked.
+     */
+    public enum WhiteSpace {
+        /**
+         * Whitespace is kept.
+         */
+        PRESERVE,
+        /**
+         * Tabs and line breaks are replaced by spaces.
+         */
+        REPLACE,
+        /**
+         * Like {@link #REPLACE}, then runs of spaces are collapsed into one, and spaces at the start and the end are
+         * removed.
+         */
+        COLLAPSE
     }
 
     /**
@@ -180,6 +204,90 @@ public final class XsdSimpleTypeDefinition {
         List<String> result = new ArrayList<>(enumeration.getLength());
         for (int i = 0; i < enumeration.getLength(); i++) {
             result.add(enumeration.item(i));
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Returns whether a value is valid for this type, as Xerces checks it: with all facets, after normalizing
+     * whitespace. E.g. a value of an inherited enumeration can fail a pattern or a length facet the type adds.
+     * Values of {@code xs:QName} and {@code xs:NOTATION} need the namespaces of a document; they, and values which
+     * need the IDs or entities of a document, are taken as valid.
+     *
+     * @param value the value as written in a document
+     * @return true if the value is valid
+     */
+    public boolean isValid(String value) {
+        if (!(type instanceof XSSimpleType simpleType) || needsNamespaces(type)) {
+            return true;
+        }
+        ValidationState context = new ValidationState();
+        // no IDs, ID references and entities of a document
+        context.setExtraChecking(false);
+        context.setFacetChecking(true);
+        try {
+            simpleType.validate(value, context, new ValidatedInfo());
+            return true;
+        } catch (InvalidDatatypeValueException invalid) {
+            return false;
+        }
+    }
+
+    private static boolean needsNamespaces(XSSimpleTypeDefinition type) {
+        XSSimpleTypeDefinition primitive = type.getPrimitiveType();
+        if (primitive != null && (primitive.getBuiltInKind() == XSConstants.QNAME_DT
+            || primitive.getBuiltInKind() == XSConstants.NOTATION_DT)) {
+            return true;
+        }
+        XSSimpleTypeDefinition itemType = type.getItemType();
+        if (itemType != null && needsNamespaces(itemType)) {
+            return true;
+        }
+        XSObjectList memberTypes = type.getMemberTypes();
+        for (int i = 0; memberTypes != null && i < memberTypes.getLength(); i++) {
+            if (needsNamespaces((XSSimpleTypeDefinition) memberTypes.item(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return the {@code xs:whiteSpace} facet of the type, set by the type or inherited; {@link WhiteSpace#PRESERVE}
+     * if there is none, e.g. for a union
+     */
+    public WhiteSpace getWhiteSpace() {
+        String value = type.getLexicalFacetValue(XSSimpleTypeDefinition.FACET_WHITESPACE);
+        if (value == null) {
+            return WhiteSpace.PRESERVE;
+        }
+        return switch (value) {
+            case "replace" -> WhiteSpace.REPLACE;
+            case "collapse" -> WhiteSpace.COLLAPSE;
+            default -> WhiteSpace.PRESERVE;
+        };
+    }
+
+    /**
+     * Returns the patterns ({@code xs:pattern}) a value of this type must match, as regular expressions of XML Schema
+     * (see {@link XsdRegex}). A value must match every pattern of the list: the type and each type it is derived from
+     * add one. The patterns of one derivation step are alternatives and are joined with {@code |} into one pattern.
+     * The list also has the patterns of built-in types Xerces checks without a facet, e.g. {@code \i\c*} for
+     * {@code xs:Name}, also those of the types they are derived from, e.g. the patterns of {@code xs:NCName} for
+     * {@code xs:ID}.
+     *
+     * @return the patterns, empty if the type has none
+     */
+    public List<String> getPatterns() {
+        List<String> result = new ArrayList<>();
+        StringList patterns = type.getLexicalPattern();
+        for (int i = 0; patterns != null && i < patterns.getLength(); i++) {
+            result.add(patterns.item(i));
+        }
+        // usually inherited, but not by built-in types like xs:ID
+        XsdSimpleTypeDefinition baseType = getVariety() == Variety.ATOMIC ? getBaseType() : null;
+        if (baseType != null) {
+            baseType.getPatterns().stream().filter(pattern -> !result.contains(pattern)).forEach(result::add);
         }
         return List.copyOf(result);
     }
