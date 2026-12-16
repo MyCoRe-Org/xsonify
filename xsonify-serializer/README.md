@@ -13,6 +13,7 @@ Jackson 3 moved to other packages (`tools.jackson`); moving to it would be a new
 - [Usage](#usage)
     - [XML to JSON Serialization](#xml-to-json-serialization)
     - [JSON to XML Serialization](#json-to-xml-serialization)
+    - [Errors as JSON Pointers](#errors-as-json-pointers)
     - [JSON Schema](#json-schema)
 - [Configuration](#configuration)
     - [SerializerSettings](#serializersettings)
@@ -70,6 +71,28 @@ The namespace list is copied. A configured serializer can be shared across threa
 
 When migrating from the setter API, pass the former `setRootName` or `setRootLocalName` argument to the corresponding
 option factory and pass the former `setNamespaces` or `addNamespace` values as the namespace list.
+
+### Errors as JSON Pointers
+
+A client which edits the JSON, e.g. a form, needs the errors of the resulting XML at the fields they belong to.
+`serializeWithSources` keeps where in the JSON each node of the document comes from, as a JSON Pointer (RFC 6901),
+e.g. `/titleInfo/0/@lang`. Together with `XsdValidator` of xsonify-xsd:
+
+```java
+Json2XmlResult result = json2xmlSerializer.serializeWithSources(json);
+for (XsdValidationError error : new XsdValidator(xsd).validate(result.document())) {
+    String pointer = result.pointerOf(error); // e.g. "/code/1", "/title/@lang", "/title/$"
+    // send pointer, error.code(), error.arguments() and error.message() to the client
+}
+```
+
+An error of the text points to the text key (`/title/$`) if the text is in an object, or to the mixed content
+(`$content`, its only text if it has one); an error of an element (e.g. a missing child) to the element's object, an
+`xs:IDREF` without its `xs:ID` to the root. Nodes without a value of their own point to the nearest value: a restored
+fixed attribute to its element, the elements of mixed content written as a string to the string. JSON Forms shows
+such errors at their fields with its `additionalErrors` (`instancePath` is the pointer).
+
+Errors of json2xml itself carry a pointer too, if they are at a value: `SerializationException.getJsonPointer()`.
 
 ### JSON Schema
 

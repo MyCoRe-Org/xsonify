@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://test.com/validator"
+           xmlns="https://test.com/validator" xmlns:xlink="http://www.w3.org/1999/xlink"
+           elementFormDefault="qualified">
+
+  <xs:import namespace="http://www.w3.org/1999/xlink" schemaLocation="validatorTestXlink.xsd"/>
+
+  <xs:simpleType name="code">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z]{3}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="code" type="code" maxOccurs="unbounded"/>
+        <xs:element name="title">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="code">
+                <xs:attribute name="lang" type="xs:language"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="count" type="xs:int" minOccurs="0"/>
+        <xs:element name="required"/>
+        <xs:element name="simple" type="code" minOccurs="0"/>
+        <xs:element name="empty" minOccurs="0">
+          <xs:complexType/>
+        </xs:element>
+        <xs:element name="nillable" type="xs:string" nillable="true" minOccurs="0"/>
+        <xs:element name="item" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="id" type="xs:ID"/>
+            <xs:attribute name="ref" type="xs:IDREF"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="id" type="xs:ID" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="qname" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:QName">
+                <xs:attribute name="qname" type="xs:QName"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:int" use="required"/>
+      <xs:attribute name="kind" fixed="test"/>
+      <xs:attribute ref="xlink:href"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

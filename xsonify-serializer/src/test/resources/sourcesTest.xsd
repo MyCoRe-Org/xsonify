@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://test.com/sources"
+           xmlns="https://test.com/sources" elementFormDefault="qualified">
+
+  <xs:simpleType name="code">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z]{3}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="code" type="code" maxOccurs="unbounded"/>
+        <xs:element name="title" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="lang" type="xs:language"/>
+                <xs:attribute name="kind" type="xs:string" fixed="main"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="count" type="xs:int" minOccurs="0"/>
+        <xs:element name="note" minOccurs="0">
+          <xs:complexType mixed="true">
+            <xs:sequence>
+              <xs:element name="b" type="code" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="required" type="xs:string"/>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:int"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

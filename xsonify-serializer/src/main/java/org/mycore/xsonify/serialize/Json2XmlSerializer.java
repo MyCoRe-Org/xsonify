@@ -142,25 +142,103 @@ public final class Json2XmlSerializer extends SerializerBase {
      *                                element)
      */
     public Document serialize(ObjectNode jsonObject) throws SerializationException {
+        return serialize(jsonObject, false).element().getDocument();
+    }
+
+    /**
+     * Serializes a JSON object into an XML document like {@link #serialize(ObjectNode)}, and keeps where in the JSON
+     * the nodes of the document come from. A client which edits the JSON, e.g. a form, can then show an error of the
+     * document at the field it belongs to: validate the document with {@link org.mycore.xsonify.xsd.XsdValidator}
+     * and look up each error with {@link Json2XmlResult#pointerOf(org.mycore.xsonify.xsd.XsdValidationError)}.
+     *
+     * @param jsonObject the JSON object to be serialized into XML.
+     * @return the document with the JSON Pointers of its nodes
+     * @throws SerializationException like {@link #serialize(ObjectNode)};
+     *                                {@link SerializationException#getJsonPointer()} tells where the error is in the
+     *                                JSON, if it is at a value
+     */
+    public Json2XmlResult serializeWithSources(ObjectNode jsonObject) throws SerializationException {
+        SerializationContext root = serialize(jsonObject, true);
+        IdentityHashMap<Element, String> elements = new IdentityHashMap<>();
+        IdentityHashMap<Element, String> texts = new IdentityHashMap<>();
+        IdentityHashMap<Attribute, String> attributes = new IdentityHashMap<>();
+        Deque<SerializationContext> contexts = new ArrayDeque<>(List.of(root));
+        while (!contexts.isEmpty()) {
+            SerializationContext context = contexts.pop();
+            String pointer = pointer(context);
+            elements.put(context.element(), pointer);
+            texts.put(context.element(), textPointer(context, pointer));
+            if (context.attributeKeys != null) {
+                context.attributeKeys.forEach((attribute, name) -> attributes.put(attribute,
+                    child(pointer, style().attributePrefix() + name)));
+            }
+            JsonNode mixedContent = context.jsonNode().getMixedContent();
+            if (mixedContent != null && mixedContent.isValueNode()) {
+                // the elements of the string have no value of their own
+                String stringPointer = child(pointer, style().mixedContentKey());
+                context.element().getDescendants(Filters.element())
+                    .forEach(element -> elements.putIfAbsent(element, stringPointer));
+            }
+            contexts.addAll(context.children());
+        }
+        return new Json2XmlResult(root.element().getDocument(), elements, texts, attributes);
+    }
+
+    /**
+     * @return the JSON Pointer of the text of the element of the context: the text key, the mixed content (its only
+     * text if it is an array with one), or the value of the element
+     */
+    private String textPointer(SerializationContext context, String pointer) {
+        SerializationNode node = context.jsonNode();
+        if (node.textInKey) {
+            return child(pointer, style().textKey());
+        }
+        JsonNode mixedContent = node.getMixedContent();
+        if (mixedContent == null) {
+            return pointer;
+        }
+        String mixedPointer = child(pointer, style().mixedContentKey());
+        if (mixedContent.isArray()) {
+            List<Integer> texts = new ArrayList<>();
+            for (int i = 0; i < mixedContent.size(); i++) {
+                if (mixedContent.get(i).isValueNode() && !mixedContent.get(i).isNull()) {
+                    texts.add(i);
+                }
+            }
+            if (texts.size() == 1) {
+                return child(mixedPointer, String.valueOf(texts.getFirst()));
+            }
+        }
+        return mixedPointer;
+    }
+
+    /**
+     * @param sources whether the contexts keep the JDOM attributes of the JSON attributes
+     * @return the context of the root element
+     */
+    private SerializationContext serialize(ObjectNode jsonObject, boolean sources) throws SerializationException {
         try {
-            Document document = createXmlDocument(jsonObject);
-            optimizeNamespaceDeclaration(document);
-            return document;
+            SerializationContext root = createXmlDocument(jsonObject, sources);
+            optimizeNamespaceDeclaration(root.element().getDocument());
+            return root;
         } catch (IllegalArgumentException invalidXml) {
             // JDOM: IllegalAddException, IllegalNameException, IllegalDataException
             throw new SerializationException("Unable to create xml: " + invalidXml.getMessage(), invalidXml);
         }
     }
 
-    private Document createXmlDocument(ObjectNode json) throws SerializationException {
+    private SerializationContext createXmlDocument(ObjectNode json, boolean sources) throws SerializationException {
         Map.Entry<String, JsonNode> wrapper = settings().omitRootElement() ? null : getRootEntry(json);
         ObjectNode jsonValue = wrapper == null ? json : (ObjectNode) wrapper.getValue();
         XmlName xmlName = options.rootName;
         SerializationNode jsonNode;
         XsdElementDeclaration xsdElement;
         SerializationContext context;
+        List<String> path = wrapper != null ? List.of(wrapper.getKey()) : List.of();
+        Supplier<String> pointer = () -> pointer(null, path);
         if (xmlName != null) {
-            jsonNode = toJsonNode(xmlName.qualifiedName().toString(), jsonValue);
+            jsonNode = toJsonNode(xmlName.qualifiedName().toString(), jsonValue, pointer);
+            jsonNode.path = path;
             JsonRoot root = model().getRoot(xmlName.expandedName());
             if (root == null) {
                 throw new SerializationException("Unable to find root node '" + xmlName + "' in xsd definition");
@@ -176,7 +254,8 @@ public final class Json2XmlSerializer extends SerializerBase {
                 }
                 jsonKey = wrapper.getKey();
             }
-            jsonNode = toJsonNode(jsonKey, jsonValue);
+            jsonNode = toJsonNode(jsonKey, jsonValue, pointer);
+            jsonNode.path = path;
             String localName = XmlQualifiedName.of(jsonKey).localName();
             List<XsdElementDeclaration> candidates = model().getRoots().stream()
                 .map(JsonRoot::declaration)
@@ -194,16 +273,22 @@ public final class Json2XmlSerializer extends SerializerBase {
             context = context(null, xsdElement, xsdElement.isNillable(), jsonNode);
             xmlName = getName(context);
         }
-        return createXmlDocument(xmlName, context);
+        context.sources = sources;
+        createXmlDocument(xmlName, context);
+        return context;
     }
 
-    private Document createXmlDocument(XmlName rootName, SerializationContext context)
-        throws SerializationException {
+    private void createXmlDocument(XmlName rootName, SerializationContext context) throws SerializationException {
         Element rootElement = new Element(rootName.local(), rootName.namespace());
-        Document document = new Document(rootElement);
+        new Document(rootElement);
         context.setElement(rootElement);
-        handleObject(context);
-        return document;
+        try {
+            handleObject(context);
+        } catch (SerializationException exception) {
+            throw exception.atJsonPointer(pointer(context));
+        } catch (IllegalArgumentException invalidXml) {
+            throw invalidXml(invalidXml, pointer(context));
+        }
     }
 
     private void optimizeNamespaceDeclaration(Document document) throws SerializationException {
@@ -228,36 +313,47 @@ public final class Json2XmlSerializer extends SerializerBase {
         }
     }
 
-    private void serializeElement(String jsonKey, JsonNode jsonValue, SerializationContext parentContext)
-        throws SerializationException {
-        serializeElement(jsonKey, jsonValue, parentContext, false);
+    /**
+     * @param path the keys and indexes of the value in the value of the parent, see {@link SerializationNode#path}
+     */
+    private void serializeElement(String jsonKey, JsonNode jsonValue, SerializationContext parentContext,
+        List<String> path) throws SerializationException {
+        serializeElement(jsonKey, jsonValue, parentContext, false, path);
     }
 
     /**
      * @param arrayItem whether the value is an item of the array of repeated elements
+     * @param path      the keys and indexes of the value in the value of the parent
      */
     private void serializeElement(String jsonKey, JsonNode jsonValue, SerializationContext parentContext,
-        boolean arrayItem) throws SerializationException {
-        if (jsonValue.isArray() && isListValue(jsonKey, (ArrayNode) jsonValue, arrayItem, parentContext)) {
-            SerializationNode serializationNode = new SerializationNode(jsonKey);
-            serializationNode.text = toText(jsonValue);
+        boolean arrayItem, List<String> path) throws SerializationException {
+        try {
+            SerializationNode serializationNode;
+            if (jsonValue.isArray() && isListValue(jsonKey, (ArrayNode) jsonValue, arrayItem, parentContext)) {
+                serializationNode = new SerializationNode(jsonKey);
+                serializationNode.text = toText(jsonValue);
+            } else if (jsonValue.isArray()) {
+                serializeArray(jsonKey, (ArrayNode) jsonValue, parentContext, path);
+                return;
+            } else if (jsonValue.isObject()) {
+                serializationNode = toJsonNode(jsonKey, (ObjectNode) jsonValue, () -> pointer(parentContext, path));
+            } else if (jsonValue.isNull()) {
+                // an element without value: xsi:nil
+                serializationNode = new SerializationNode(jsonKey);
+                serializationNode.nil = true;
+            } else if (jsonValue.isValueNode()) {
+                serializationNode = new SerializationNode(jsonKey);
+                serializationNode.text = jsonValue.asText();
+            } else {
+                throw new SerializationException("Unable to serialize '" + jsonKey + "'.");
+            }
+            serializationNode.path = path;
             serializeNode(jsonKey, serializationNode, parentContext);
-        } else if (jsonValue.isArray()) {
-            serializeArray(jsonKey, (ArrayNode) jsonValue, parentContext);
-        } else if (jsonValue.isObject()) {
-            SerializationNode serializationNode = toJsonNode(jsonKey, (ObjectNode) jsonValue);
-            serializeNode(jsonKey, serializationNode, parentContext);
-        } else if (jsonValue.isNull()) {
-            // an element without value: xsi:nil
-            SerializationNode serializationNode = new SerializationNode(jsonKey);
-            serializationNode.nil = true;
-            serializeNode(jsonKey, serializationNode, parentContext);
-        } else if (jsonValue.isValueNode()) {
-            SerializationNode serializationNode = new SerializationNode(jsonKey);
-            serializationNode.text = jsonValue.asText();
-            serializeNode(jsonKey, serializationNode, parentContext);
-        } else {
-            throw new SerializationException("Unable to serialize '" + jsonKey + "'.");
+        } catch (SerializationException exception) {
+            // the innermost pointer is kept
+            throw exception.atJsonPointer(pointer(parentContext, path));
+        } catch (IllegalArgumentException invalidXml) {
+            throw invalidXml(invalidXml, pointer(parentContext, path));
         }
     }
 
@@ -539,11 +635,21 @@ public final class Json2XmlSerializer extends SerializerBase {
         return String.join(" ", items);
     }
 
-    private void serializeArray(String jsonKey, ArrayNode jsonArray, SerializationContext parentContext)
-        throws SerializationException {
-        for (JsonNode childJson : jsonArray) {
-            serializeElement(jsonKey, childJson, parentContext, true);
+    /**
+     * @param path the keys and indexes of the array in the value of the parent
+     */
+    private void serializeArray(String jsonKey, ArrayNode jsonArray, SerializationContext parentContext,
+        List<String> path) throws SerializationException {
+        for (int i = 0; i < jsonArray.size(); i++) {
+            serializeElement(jsonKey, jsonArray.get(i), parentContext, true, append(path, String.valueOf(i)));
         }
+    }
+
+    private static List<String> append(List<String> path, String key) {
+        List<String> appended = new ArrayList<>(path.size() + 1);
+        appended.addAll(path);
+        appended.add(key);
+        return List.copyOf(appended);
     }
 
     private void serializeMixedContent(JsonNode mixedContent, SerializationContext parentContext)
@@ -560,47 +666,67 @@ public final class Json2XmlSerializer extends SerializerBase {
                     = XmlContents.decodeContent(contentAsString, parentElement.getNamespacesInScope());
                 parentElement.addContent(contentList);
             } catch (XmlException exc) {
-                throw new SerializationException("Unable to serialize mixed content: " + contentAsString, exc);
+                throw new SerializationException("Unable to serialize mixed content: " + contentAsString, exc)
+                    .atJsonPointer(child(pointer(parentContext), style().mixedContentKey()));
             }
         } else if (mixedContent.isArray()) {
             serializeMixedContent((ArrayNode) mixedContent, parentContext);
         } else {
-            throw new SerializationException("Unable to serialize mixed content: " + mixedContent);
+            throw new SerializationException("Unable to serialize mixed content: " + mixedContent)
+                .atJsonPointer(child(pointer(parentContext), style().mixedContentKey()));
         }
     }
 
     private void serializeMixedContent(ArrayNode mixedContentArray, SerializationContext parentContext)
         throws SerializationException {
         Element parentElement = parentContext.element();
-        for (JsonNode mixedContent : mixedContentArray) {
+        for (int i = 0; i < mixedContentArray.size(); i++) {
+            JsonNode mixedContent = mixedContentArray.get(i);
             if (mixedContent.isNull()) {
                 continue;
             }
+            List<String> path = List.of(style().mixedContentKey(), String.valueOf(i));
             if (mixedContent.isValueNode()) {
-                parentElement.addContent(new Text(mixedContent.asText()));
+                try {
+                    parentElement.addContent(new Text(mixedContent.asText()));
+                } catch (IllegalArgumentException invalidXml) {
+                    // e.g. a control character
+                    throw invalidXml(invalidXml, pointer(parentContext, path));
+                }
             } else if (mixedContent.isObject()) {
-                serializeMixedContent((ObjectNode) mixedContent, parentContext);
+                JsonNode name = mixedContent.get(style().mixedContentElementNameKey());
+                if (name == null || !name.isTextual()) {
+                    throw new SerializationException("The element of mixed content has no name ('"
+                        + style().mixedContentElementNameKey() + "'): " + mixedContent)
+                        .atJsonPointer(pointer(parentContext, path));
+                }
+                serializeElement(name.asText(), mixedContent, parentContext, path);
             }
         }
     }
 
-    private void serializeMixedContent(ObjectNode jsonValue, SerializationContext parentContext)
+    /**
+     * @param pointer the JSON Pointer of the object, for errors
+     */
+    private SerializationNode toJsonNode(String jsonKey, ObjectNode jsonObject, Supplier<String> pointer)
         throws SerializationException {
-        String jsonKey = jsonValue.get(style().mixedContentElementNameKey()).asText();
-        serializeElement(jsonKey, jsonValue, parentContext);
-    }
-
-    private SerializationNode toJsonNode(String jsonKey, ObjectNode jsonObject) {
         SerializationNode serializationNode = new SerializationNode(jsonKey);
         for (Map.Entry<String, JsonNode> entry : jsonObject.properties()) {
             if (entry.getKey().startsWith(style().xmlnsPrefix())) {
-                Namespace namespace = getNamespace(entry.getKey(), entry.getValue());
+                Namespace namespace;
+                try {
+                    namespace = getNamespace(entry.getKey(), entry.getValue());
+                } catch (IllegalArgumentException invalidXml) {
+                    // e.g. an invalid prefix
+                    throw invalidXml(invalidXml, child(pointer.get(), entry.getKey()));
+                }
                 serializationNode.namespaces.put(namespace.getPrefix(), namespace);
             } else if (entry.getKey().startsWith(style().attributePrefix())) {
                 String attributeName = entry.getKey().substring(style().attributePrefix().length());
                 serializationNode.attributes.put(attributeName, toText(entry.getValue()));
             } else if (entry.getKey().equals(style().textKey())) {
                 serializationNode.text = toText(entry.getValue());
+                serializationNode.textInKey = true;
             } else if (entry.getKey().equals(style().mixedContentKey())) {
                 serializationNode.mixedContent = entry.getValue();
             } else if (entry.getKey().equals(style().orderKey())) {
@@ -687,12 +813,26 @@ public final class Json2XmlSerializer extends SerializerBase {
         // json attributes
         for (Map.Entry<String, String> entry : context.jsonNode().getAttributes().entrySet()) {
             String name = entry.getKey();
-            String value = entry.getValue();
-            handleAttribute(context, name, value);
+            try {
+                Attribute attribute = handleAttribute(context, name, entry.getValue());
+                if (context.sources) {
+                    if (context.attributeKeys == null) {
+                        context.attributeKeys = new IdentityHashMap<>();
+                    }
+                    context.attributeKeys.put(attribute, name);
+                }
+            } catch (SerializationException exception) {
+                throw exception.atJsonPointer(child(pointer(context), style().attributePrefix() + name));
+            } catch (IllegalArgumentException invalidXml) {
+                throw invalidXml(invalidXml, child(pointer(context), style().attributePrefix() + name));
+            }
         }
     }
 
-    private void handleAttribute(SerializationContext context, String attributeName, String attributeValue)
+    /**
+     * @return the attribute
+     */
+    private Attribute handleAttribute(SerializationContext context, String attributeName, String attributeValue)
         throws SerializationException {
         Element element = context.element();
         // handle attributes with prefix
@@ -707,15 +847,17 @@ public final class Json2XmlSerializer extends SerializerBase {
                         " the prefix to the namespace map. Otherwise serialisation is not possible.");
             }
             element.setAttribute(localName, attributeValue, namespace);
-            return;
+            return element.getAttribute(localName, namespace);
         }
         // handle xs:any attributes
         if (context.type() == null) {
             element.setAttribute(attributeName, attributeValue, Namespace.NO_NAMESPACE);
-            return;
+            return element.getAttribute(attributeName, Namespace.NO_NAMESPACE);
         }
         XsdAttributeDeclaration attributeNode = getAttributeNode(context, attributeName);
-        element.setAttribute(attributeName, attributeValue, getAttributeNamespace(attributeNode, context));
+        Namespace namespace = getAttributeNamespace(attributeNode, context);
+        element.setAttribute(attributeName, attributeValue, namespace);
+        return element.getAttribute(attributeName, namespace);
     }
 
     /**
@@ -799,18 +941,24 @@ public final class Json2XmlSerializer extends SerializerBase {
         return attributeNodes.getFirst();
     }
 
-    private void handleText(SerializationContext context) {
+    private void handleText(SerializationContext context) throws SerializationException {
         Element element = context.element();
         SerializationNode serializationNode = context.jsonNode();
         // an empty text ("" in json, e.g. for <a/> with PlainTextHandling.SIMPLIFY_IF_POSSIBLE) adds no text node
         if (serializationNode.getText() != null && !serializationNode.getText().isEmpty()) {
-            element.setText(serializationNode.getText());
+            try {
+                element.setText(serializationNode.getText());
+            } catch (IllegalArgumentException invalidXml) {
+                // e.g. a control character
+                String pointer = pointer(context);
+                throw invalidXml(invalidXml, serializationNode.textInKey ? child(pointer, style().textKey()) : pointer);
+            }
         }
     }
 
     private void handleChildren(SerializationContext context) throws SerializationException {
         for (Map.Entry<String, JsonNode> child : context.jsonNode().getChildren().entrySet()) {
-            serializeElement(child.getKey(), child.getValue(), context);
+            serializeElement(child.getKey(), child.getValue(), context, List.of(child.getKey()));
         }
         List<String> order = context.jsonNode().getOrder();
         if (order != null) {
@@ -1145,7 +1293,50 @@ public final class Json2XmlSerializer extends SerializerBase {
     private SerializationContext context(SerializationContext parentContext, XsdElementDeclaration declaration,
         boolean nillable, SerializationNode serializationNode) {
         JsonType type = declaration != null ? model().getType(declaration) : null;
-        return new SerializationContext(parentContext, declaration, type, nillable, serializationNode);
+        SerializationContext context = new SerializationContext(parentContext, declaration, type, nillable,
+            serializationNode);
+        context.sources = parentContext != null && parentContext.sources;
+        return context;
+    }
+
+    // JSON POINTERS
+
+    /**
+     * @return the JSON Pointer of the value of the element of the context
+     */
+    private static String pointer(SerializationContext context) {
+        Deque<SerializationContext> contexts = new ArrayDeque<>();
+        for (SerializationContext current = context; current != null; current = current.parentContext()) {
+            contexts.push(current);
+        }
+        StringBuilder pointer = new StringBuilder();
+        contexts.forEach(current -> current.jsonNode().path.forEach(key -> pointer.append('/').append(escape(key))));
+        return pointer.toString();
+    }
+
+    /**
+     * @return the JSON Pointer of a value in the value of the element of the context
+     */
+    private static String pointer(SerializationContext parentContext, List<String> path) {
+        String pointer = parentContext != null ? pointer(parentContext) : "";
+        for (String key : path) {
+            pointer = child(pointer, key);
+        }
+        return pointer;
+    }
+
+    private static String child(String pointer, String key) {
+        return pointer + "/" + escape(key);
+    }
+
+    private static String escape(String key) {
+        return key.replace("~", "~0").replace("/", "~1");
+    }
+
+    private static SerializationException invalidXml(IllegalArgumentException invalidXml, String pointer) {
+        // JDOM: IllegalAddException, IllegalNameException, IllegalDataException
+        return new SerializationException("Unable to create xml: " + invalidXml.getMessage(), invalidXml)
+            .atJsonPointer(pointer);
     }
 
     private static final class SerializationContext {
@@ -1159,6 +1350,11 @@ public final class Json2XmlSerializer extends SerializerBase {
         private Element element;
         // set if empty values are omitted, see EmptyValueHandling#OMIT_OPTIONAL
         private boolean empty;
+        // whether the JDOM attributes of the JSON attributes are kept, see serializeWithSources
+        private boolean sources;
+        // the JDOM attributes of the JSON attributes, by their name in JSON (without the attribute prefix), if sources
+        // are kept
+        private Map<Attribute, String> attributeKeys;
 
         private SerializationContext(SerializationContext parentContext, XsdElementDeclaration xsdElement,
             JsonType type, boolean nillable, SerializationNode serializationNode) {
@@ -1237,7 +1433,12 @@ public final class Json2XmlSerializer extends SerializerBase {
 
         private final String jsonKey;
         private final XmlQualifiedName name;
+        // the keys and indexes of the value in the value of the parent element, e.g. ["titleInfo", "0"]; empty for
+        // the root without wrapper
+        private List<String> path = List.of();
         private String text;
+        // whether the text is under the text key, not the value itself
+        private boolean textInKey;
         private JsonNode mixedContent;
         private List<String> order;
         private boolean nil;

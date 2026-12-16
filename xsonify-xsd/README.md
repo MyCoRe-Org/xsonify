@@ -43,7 +43,31 @@ anonymous types).
 An attribute with its simple type, fixed value and whether it is required; a simple type with its variety (atomic, list,
 union), base, item and member types, its enumeration (`getEnumeration`) and the facets length, minLength, maxLength,
 minInclusive, maxInclusive, minExclusive and maxExclusive (`getFacet`), each in effect for the type: set by the type or
-inherited, including the bounds of built-in types like `xs:byte`. Patterns are not provided.
+inherited, including the bounds of built-in types like `xs:byte`. Also its patterns (`getPatterns`, one per
+derivation step), its `xs:whiteSpace` facet (`getWhiteSpace`), and whether a value is valid with all facets
+(`isValid`).
+
+### `XsdRegex`
+
+Translates the regular expressions of `xs:pattern` into regular expressions of ECMAScript (with the `u` flag, also
+valid for `java.util.regex`), the dialect of the `pattern` keyword of JSON Schema. It follows what Xerces checks,
+e.g. the Unicode blocks of XML Schema 1.0; see its Javadoc for the details and limits.
+
+### `XsdValidator`
+
+Validates a JDOM document against an `Xsd` with Xerces, using the loaded schema (nothing is loaded again, also not
+from `xsi:schemaLocation`). Each error (`XsdValidationError`) has the code of Xerces (e.g. `cvc-pattern-valid`), the
+arguments of its message, the English message, and the node it belongs to: the element, its text, or one of its
+attributes. A JSON client can show the error at the field the node came from, see
+`Json2XmlSerializer.serializeWithSources` in xsonify-serializer. A missing child belongs to its parent, an `xs:IDREF`
+without its `xs:ID` to the root element (Xerces checks the references at the end of the document).
+
+```java
+XsdValidator validator = new XsdValidator(xsd); // can be shared between threads
+for (XsdValidationError error : validator.validate(document)) {
+    System.out.println(error.target() + " " + error.element().getName() + ": " + error.message());
+}
+```
 
 ## Example Usage
 

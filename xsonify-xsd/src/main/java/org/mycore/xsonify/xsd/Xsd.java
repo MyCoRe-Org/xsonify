@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.xerces.xs.XSModel;
 import org.jdom2.Namespace;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xml.XmlName;
@@ -36,22 +37,33 @@ public class Xsd {
 
     private final Map<String, Set<String>> prefixesByUri;
 
+    private final XSModel model;
+
     /**
      * @param targetNamespace           the target namespace of the root schema document, null or empty if it has none
      * @param documentLocations         the locations of the schema documents, starting with the root document
      * @param namespaces                the namespaces the schema documents declare, by prefix (unmodifiable)
      * @param globalElementDeclarations the global element declarations by name, in the order of the schema
      * @param elementDeclarations       all element declarations which can appear in a document
+     * @param model                     the schema component model of Xerces, for validation
      */
     Xsd(String targetNamespace, List<String> documentLocations, Map<String, Set<Namespace>> namespaces,
         Map<XmlExpandedName, XsdElementDeclaration> globalElementDeclarations,
-        List<XsdElementDeclaration> elementDeclarations) {
+        List<XsdElementDeclaration> elementDeclarations, XSModel model) {
         this.targetNamespace = targetNamespace != null ? targetNamespace : Namespace.NO_NAMESPACE.getURI();
         this.documentLocations = List.copyOf(documentLocations);
         this.namespaces = namespaces;
         this.prefixesByUri = prefixesByUri(namespaces);
         this.globalElementDeclarations = Collections.unmodifiableMap(new LinkedHashMap<>(globalElementDeclarations));
         this.elementDeclarations = List.copyOf(elementDeclarations);
+        this.model = model;
+    }
+
+    /**
+     * @return the schema component model of Xerces, see {@link XsdValidator}
+     */
+    XSModel model() {
+        return model;
     }
 
     private static Map<String, Set<String>> prefixesByUri(Map<String, Set<Namespace>> namespaces) {

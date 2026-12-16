@@ -64,7 +64,8 @@ public class XsdParser {
         Map<XmlExpandedName, XsdElementDeclaration> globalElementDeclarations = modelBuilder.build();
         List<String> documentLocations = schema.documents().stream().map(DocumentReference::systemId).distinct().toList();
         return new Xsd(namespaceCollector.getTargetNamespace(), documentLocations,
-            namespaceCollector.getNamespaces(), globalElementDeclarations, modelBuilder.getDeclarations());
+            namespaceCollector.getNamespaces(), globalElementDeclarations, modelBuilder.getDeclarations(),
+            schema.model());
     }
 
     /**
