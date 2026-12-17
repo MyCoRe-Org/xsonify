@@ -83,6 +83,16 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="qNames">
+    <xs:list itemType="xs:QName"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="qNameEnumeration">
+    <xs:restriction base="xs:QName">
+      <xs:enumeration value="xs:a"/>
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:element name="root">
     <xs:complexType>
       <xs:sequence>
@@ -103,6 +113,43 @@
         <xs:element name="id" type="xs:ID"/>
         <xs:element name="normalized" type="xs:normalizedString"/>
         <xs:element name="language" type="xs:language"/>
+        <xs:element name="qNameOrString">
+          <xs:simpleType>
+            <xs:union memberTypes="xs:QName xs:string"/>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="qNamesOrString">
+          <xs:simpleType>
+            <xs:union memberTypes="qNames xs:string"/>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="nestedQNameOrString">
+          <xs:simpleType>
+            <xs:union>
+              <xs:simpleType>
+                <xs:union memberTypes="xs:QName"/>
+              </xs:simpleType>
+              <xs:simpleType>
+                <xs:restriction base="xs:string"/>
+              </xs:simpleType>
+            </xs:union>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="qNameEnumerationOrInt">
+          <xs:simpleType>
+            <xs:union memberTypes="qNameEnumeration xs:int"/>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="base64OrString">
+          <xs:simpleType>
+            <xs:union memberTypes="xs:base64Binary xs:string"/>
+          </xs:simpleType>
+        </xs:element>
+        <xs:element name="qNameEnumerationOrString">
+          <xs:simpleType>
+            <xs:union memberTypes="qNameEnumeration xs:string"/>
+          </xs:simpleType>
+        </xs:element>
         <xs:element name="anonymous">
           <xs:simpleType>
             <xs:restriction base="xs:string">

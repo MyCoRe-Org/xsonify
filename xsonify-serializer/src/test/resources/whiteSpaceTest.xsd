@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://test.com/whitespace"
+           xmlns="https://test.com/whitespace" elementFormDefault="qualified">
+
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
+
+  <xs:simpleType name="code">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="doi"/>
+      <xs:enumeration value="urn"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="shortToken">
+    <xs:restriction base="xs:token">
+      <xs:maxLength value="5"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="paddedString">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="4"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- a value of the union is normalized by the first member type it is valid for -->
+  <xs:simpleType name="codeOrString">
+    <xs:union memberTypes="code xs:string"/>
+  </xs:simpleType>
+
+  <xs:element name="values">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="string" type="xs:string" minOccurs="0"/>
+        <xs:element name="padded" type="paddedString" minOccurs="0"/>
+        <xs:element name="normalized" type="xs:normalizedString" minOccurs="0"/>
+        <xs:element name="token" type="shortToken" minOccurs="0"/>
+        <xs:element name="code" type="code" minOccurs="0"/>
+        <xs:element name="union" type="codeOrString" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="number" type="xs:int" minOccurs="0"/>
+        <xs:element name="identifier" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="type" type="code"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="group" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="string" type="xs:string" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="text" minOccurs="0">
+          <xs:complexType mixed="true">
+            <xs:sequence>
+              <xs:element name="b" type="xs:token" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- mixed content with elements the schema doesn't describe -->
+        <xs:element name="mixedAny" minOccurs="0">
+          <xs:complexType mixed="true">
+            <xs:sequence>
+              <xs:any namespace="##other" processContents="skip" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="nillable" nillable="true" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="type" type="code"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="any" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:any namespace="##other" processContents="skip" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="code" type="code"/>
+      <xs:attribute name="note" type="xs:string"/>
+      <xs:attribute ref="xml:lang"/>
+      <xs:anyAttribute namespace="##other" processContents="skip"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

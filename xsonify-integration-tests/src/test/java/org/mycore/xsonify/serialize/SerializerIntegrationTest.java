@@ -209,7 +209,6 @@ public class SerializerIntegrationTest {
         cases.put("retain element prefixes",
             settings.apply(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)));
         // text and mixed content
-        cases.put("no text normalization", settings.apply(b -> b.normalizeText(false)));
         cases.put("utf-8 mixed content",
             settings.apply(b -> b.mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)));
         // namespaces
@@ -246,7 +245,7 @@ public class SerializerIntegrationTest {
 
             XmlEqualityChecker equalityChecker = new XmlEqualityChecker()
                 .setIgnoreOrder(!orderRetained)
-                .setNormalizeText(settings.normalizeText())
+                .setNormalizeText(true)
                 .setIgnoreAdditionalNamespaces(true)
                 .setIgnoreElementPrefix(settings.elementPrefixHandling().equals(PrefixHandling.OMIT_IF_NO_CONFLICT));
             XmlEqualityChecker.EqualityResult equalityResult

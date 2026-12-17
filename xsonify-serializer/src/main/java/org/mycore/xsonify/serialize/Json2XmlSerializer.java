@@ -25,6 +25,7 @@ import org.jdom2.Document;
 import org.jdom2.Element;
 import org.jdom2.Namespace;
 import org.jdom2.Text;
+import org.jdom2.Verifier;
 import org.jdom2.filter.Filters;
 import org.mycore.xsonify.serialize.SerializerSettings.AdditionalNamespaceDeclarationStrategy;
 import org.mycore.xsonify.serialize.SerializerSettings.EmptyValueHandling;
@@ -50,6 +51,7 @@ import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
 import org.mycore.xsonify.xsd.XsdChildOrder;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
+import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -386,7 +388,9 @@ public final class Json2XmlSerializer extends SerializerBase {
      * Checks if an element is empty, see {@link EmptyValueHandling#OMIT_OPTIONAL}: an element of a type with empty
      * content, nil and content of xs:any are not. Its children are checked already: an empty child which is kept,
      * e.g. because it is required, doesn't make the element non-empty. Mixed content written as a string has child
-     * elements without a context, which are content.
+     * elements without a context, which are content. Text which consists only of whitespace is empty in mixed content,
+     * e.g. the line break a cleared text editor leaves behind, and if its type collapses whitespace, e.g. a
+     * {@code xs:token} or a number; the whitespace of a value like a {@code xs:string} is content.
      */
     private boolean isEmpty(SerializationContext context) {
         JsonType type = context.type();
@@ -403,9 +407,32 @@ public final class Json2XmlSerializer extends SerializerBase {
         Element element = context.element();
         boolean noContent = element.getContent().stream()
             .allMatch(content -> content instanceof Element child ? emptyChildren.contains(child)
-                : content instanceof Text text && text.getText().isEmpty());
+                : content instanceof Text text && isEmptyText(type, text.getText()));
         return noContent && element.getAttributes().stream()
             .allMatch(attribute -> isEmptyAttribute(context, attribute));
+    }
+
+    private static boolean isEmptyText(JsonType type, String text) {
+        if (type.isMixed()) {
+            return Verifier.isAllXMLWhitespace(text);
+        }
+        XsdSimpleTypeDefinition textType = type.getTextType();
+        return textType != null ? textType.normalize(text).isEmpty() : text.isEmpty();
+    }
+
+    /**
+     * Checks if the value of an attribute is empty, after its whitespace is normalized by its type. The xsi attributes
+     * aren't declared, they all collapse whitespace.
+     *
+     * @param declaration the declaration of the attribute, or null if it has none
+     */
+    private static boolean hasEmptyValue(Attribute attribute, XsdAttributeDeclaration declaration) {
+        String value = attribute.getValue();
+        if (XmlNamespaces.XML_SCHEMA_INSTANCE_URI.equals(attribute.getNamespaceURI())) {
+            return Verifier.isAllXMLWhitespace(value);
+        }
+        XsdSimpleTypeDefinition type = declaration != null ? declaration.getType() : null;
+        return type != null ? type.normalize(value).isEmpty() : value.isEmpty();
     }
 
     /**
@@ -414,11 +441,11 @@ public final class Json2XmlSerializer extends SerializerBase {
      * ({@link FixedAttributeHandling#OMIT_IN_JSON}). An optional fixed attribute is a flag set in the JSON.
      */
     private boolean isEmptyAttribute(SerializationContext context, Attribute attribute) {
-        if (attribute.getValue().isEmpty() || isNotNil(attribute)) {
-            return true;
-        }
         XmlExpandedName name = new XmlExpandedName(attribute.getName(), attribute.getNamespaceURI());
         XsdAttributeDeclaration declaration = context.xsdElement().getAttribute(name);
+        if (hasEmptyValue(attribute, declaration) || isNotNil(attribute)) {
+            return true;
+        }
         if (declaration == null || !attribute.getValue().equals(declaration.getFixedValue())) {
             return false;
         }
@@ -558,14 +585,14 @@ public final class Json2XmlSerializer extends SerializerBase {
     private static void omitEmptyAttributes(SerializationContext context) {
         boolean declared = context.xsdElement() != null && context.type() != null;
         context.element().getAttributes().removeIf(attribute -> {
-            if (!attribute.getValue().isEmpty()) {
+            XsdAttributeDeclaration declaration = declared ? context.xsdElement()
+                .getAttribute(new XmlExpandedName(attribute.getName(), attribute.getNamespaceURI())) : null;
+            if (!hasEmptyValue(attribute, declaration)) {
                 return false;
             }
             if (XmlNamespaces.XML_SCHEMA_INSTANCE_URI.equals(attribute.getNamespaceURI())) {
                 return true;
             }
-            XsdAttributeDeclaration declaration = declared ? context.xsdElement()
-                .getAttribute(new XmlExpandedName(attribute.getName(), attribute.getNamespaceURI())) : null;
             return declaration != null && !declaration.isRequired();
         });
     }

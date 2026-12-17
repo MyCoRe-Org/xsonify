@@ -274,7 +274,6 @@ public class JsonSchemaGeneratorIntegrationTest {
         cases.put("simplify if possible", change(b -> b.plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE)));
         cases.put("retain prefixes", change(b -> b.elementPrefixHandling(PrefixHandling.RETAIN_ORIGINAL)
             .attributePrefixHandling(PrefixHandling.RETAIN_ORIGINAL)));
-        cases.put("no text normalization", change(b -> b.normalizeText(false)));
         cases.put("utf-8 mixed content", change(b -> b.mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)));
         cases.put("add namespaces", change(b -> b.namespaceDeclaration(NamespaceDeclaration.ADD)));
         cases.put("omit namespaces", change(b -> b.namespaceDeclaration(NamespaceDeclaration.OMIT)));

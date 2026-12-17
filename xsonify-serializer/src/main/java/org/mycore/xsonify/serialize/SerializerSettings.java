@@ -18,7 +18,6 @@ import java.util.Objects;
  *
  * @param omitRootElement                        Determines whether to include the root element in the resulting JSON.
  * @param namespaceDeclaration                   Indicates whether to add namespace information, such as the @xmlns prefix, to the resulting JSON.
- * @param normalizeText                          Specifies whether text content should be normalized (whitespace stripping).
  * @param elementPrefixHandling                  Specifies the strategy for handling namespace prefixes in element names, according to the rules defined in {@link PrefixHandling}.
  * @param attributePrefixHandling                Specifies the strategy for handling namespace prefixes in attribute names, according to the rules defined in {@link PrefixHandling}.
  * @param jsonStructure                          Defines the strategy for structuring the resulting JSON.
@@ -33,7 +32,6 @@ import java.util.Objects;
 public record SerializerSettings(
     boolean omitRootElement,
     NamespaceDeclaration namespaceDeclaration,
-    boolean normalizeText,
     PrefixHandling elementPrefixHandling,
     PrefixHandling attributePrefixHandling,
     JsonStructure jsonStructure,
@@ -169,8 +167,7 @@ public record SerializerSettings(
      */
     public enum MixedContentHandling {
         /**
-         * The mixed content is written as an XML string, normalized if {@link SerializerSettings#normalizeText()} is
-         * set.
+         * The mixed content is written as an XML string, with its whitespace unchanged.
          */
         UTF_8_ENCODING,
         /**
@@ -277,9 +274,10 @@ public record SerializerSettings(
          * elements, and no attribute with content: an attribute with an empty value, {@code xsi:nil="false"}, the
          * fixed value of a required attribute or a fixed value json2xml restores
          * ({@link FixedAttributeHandling#OMIT_IN_JSON}) isn't content.
-         * So emptiness propagates to the parents. {@code null} of an element which isn't nillable is a cleared,
-         * empty element, also if its type has empty content; of a nillable one it is still {@code xsi:nil}. Empty
-         * items of a list are dropped. (With both settings, {@code null} of an attribute or text is an empty value,
+         * So emptiness propagates to the parents. A value which consists only of whitespace is empty in mixed content
+         * and if its type collapses whitespace, e.g. {@code xs:token}. {@code null} of an element which isn't
+         * nillable is a cleared, empty element, also if its type has empty content; of a nillable one it is still
+         * {@code xsi:nil}. Empty items of a list are dropped. (With both settings, {@code null} of an attribute or text is an empty value,
          * and a {@code null} item of a list is no item.)
          * <p>
          * An optional attribute with an empty value is left out. An empty child element is left out, unless it is the
@@ -297,7 +295,6 @@ public record SerializerSettings(
     // Default values.
     public static final boolean DEFAULT_OMIT_ROOT_ELEMENT = true;
     public static final NamespaceDeclaration DEFAULT_NAMESPACE_DECLARATION = ADD_IF_XS_ANY;
-    public static final boolean DEFAULT_NORMALIZE_TEXT = true;
     public static final PrefixHandling DEFAULT_ELEMENT_PREFIX_HANDLING = OMIT_IF_NO_CONFLICT;
     public static final PrefixHandling DEFAULT_ATTRIBUTE_PREFIX_HANDLING = OMIT_IF_NO_CONFLICT;
     public static final JsonStructure DEFAULT_JSON_STRUCTURE = SCHEMA_BASED;
@@ -316,7 +313,6 @@ public record SerializerSettings(
         this(
             DEFAULT_OMIT_ROOT_ELEMENT,
             DEFAULT_NAMESPACE_DECLARATION,
-            DEFAULT_NORMALIZE_TEXT,
             DEFAULT_ELEMENT_PREFIX_HANDLING,
             DEFAULT_ATTRIBUTE_PREFIX_HANDLING,
             DEFAULT_JSON_STRUCTURE,
@@ -388,7 +384,6 @@ public record SerializerSettings(
 
         private boolean omitRootElement;
         private NamespaceDeclaration namespaceDeclaration;
-        private boolean normalizeText;
         private PrefixHandling elementPrefixHandling;
         private PrefixHandling attributePrefixHandling;
         private JsonStructure jsonStructure;
@@ -402,7 +397,6 @@ public record SerializerSettings(
         private Builder(SerializerSettings settings) {
             this.omitRootElement = settings.omitRootElement();
             this.namespaceDeclaration = settings.namespaceDeclaration();
-            this.normalizeText = settings.normalizeText();
             this.elementPrefixHandling = settings.elementPrefixHandling();
             this.attributePrefixHandling = settings.attributePrefixHandling();
             this.jsonStructure = settings.jsonStructure();
@@ -421,11 +415,6 @@ public record SerializerSettings(
 
         public Builder namespaceDeclaration(NamespaceDeclaration namespaceDeclaration) {
             this.namespaceDeclaration = namespaceDeclaration;
-            return this;
-        }
-
-        public Builder normalizeText(boolean normalizeText) {
-            this.normalizeText = normalizeText;
             return this;
         }
 
@@ -479,8 +468,8 @@ public record SerializerSettings(
          * @throws NullPointerException if a setting is null
          */
         public SerializerSettings build() {
-            return new SerializerSettings(omitRootElement, namespaceDeclaration, normalizeText,
-                elementPrefixHandling, attributePrefixHandling, jsonStructure, plainTextHandling,
+            return new SerializerSettings(omitRootElement, namespaceDeclaration, elementPrefixHandling,
+                attributePrefixHandling, jsonStructure, plainTextHandling,
                 mixedContentHandling, additionalNamespaceDeclarationStrategy, xsAnyNamespaceStrategy,
                 fixedAttributeHandling, emptyValueHandling);
         }

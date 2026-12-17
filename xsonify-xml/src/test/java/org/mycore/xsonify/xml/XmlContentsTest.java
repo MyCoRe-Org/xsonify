@@ -40,10 +40,24 @@ public class XmlContentsTest {
 
         List<Content> content = XmlContents.getContent(root);
 
-        // a single space is kept, it can be significant in mixed content
-        assertEquals(4, content.size());
-        assertEquals(" ", content.get(2).getValue());
-        assertFalse(XmlContents.hasText(parse("<a>\n  </a>")));
+        // also a single space
+        assertEquals(3, content.size());
+        assertTrue(content.stream().allMatch(Element.class::isInstance));
+        // the text of an element without child elements is kept
+        assertEquals("\n  ", XmlContents.getText(parse("<a>\n  </a>")));
+        assertEquals("x", XmlContents.getText(parse("<a>\n  <b/> x</a>")).strip());
+    }
+
+    @Test
+    public void allContentKeepsWhitespace() throws Exception {
+        Element root = parse("<root>\n  <a/>\n  <b/> <c/>\n</root>");
+
+        List<String> texts = XmlContents.getAllContent(root).stream()
+            .map(content -> content instanceof Text text ? text.getText() : "<" + ((Element) content).getName() + ">")
+            .toList();
+
+        assertEquals(List.of("\n  ", "<a>", "\n  ", "<b>", " ", "<c>", "\n"), texts);
+        assertEquals(List.of(), XmlContents.getAllContent(parse("<a/>")));
     }
 
     @Test
@@ -61,20 +75,8 @@ public class XmlContentsTest {
         // a SAX parser may report the text in several chunks around a character reference
         Element root = parse("<root>&#10;&#10;</root>");
 
-        assertTrue(XmlContents.getContent(root).isEmpty());
+        assertEquals("\n\n", XmlContents.getText(root));
         assertEquals("a\nb", XmlContents.getText(parse("<root>a&#10;b</root>")));
-    }
-
-    @Test
-    public void normalizedContent() throws Exception {
-        Element root = parse("<p>  Open  <b>S</b>  ource\n <i>x</i>\n<i>y</i>. </p>");
-
-        List<String> texts = XmlContents.getNormalizedContent(root).stream()
-            .map(content -> content instanceof Text text ? text.getText() : "<" + ((Element) content).getName() + ">")
-            .toList();
-
-        // whitespace next to an element is kept as a single space, at the start and the end it's removed
-        assertEquals(List.of("Open ", "<b>", " ource ", "<i>", "<i>", "."), texts);
     }
 
     @Test
@@ -83,11 +85,9 @@ public class XmlContentsTest {
             + "<y:c xmlns:y=\"urn:y\">z</y:c><!-- c --> </p></root>");
         Element p = root.getChild("p");
 
-        // namespaces declared by an ancestor are not declared again
-        assertEquals("x &amp; y <x:b c=\"&quot;\">1 &lt; 2</x:b>; <y:c xmlns:y=\"urn:y\">z</y:c>",
-            XmlContents.encodeContent(p, true));
+        // namespaces declared by an ancestor are not declared again, the whitespace is kept
         assertEquals("  x &amp; y\n <x:b c=\"&quot;\">1 &lt;  2</x:b>; <y:c xmlns:y=\"urn:y\">z</y:c> ",
-            XmlContents.encodeContent(p, false));
+            XmlContents.encodeContent(p));
     }
 
     @Test
@@ -113,11 +113,14 @@ public class XmlContentsTest {
             "a<!-- join -->b<?note here?><![CDATA[c]]><child>\n  <!-- nested --><?n p?><a/> <b/>\n</child>\n",
             List.of());
 
-        assertEquals(2, content.size());
+        // comments and processing instructions are removed, whitespace is kept
+        assertEquals(3, content.size());
         assertEquals("abc", assertInstanceOf(Text.class, content.getFirst()).getText());
-        Element child = assertInstanceOf(Element.class, content.getLast());
-        assertEquals(3, child.getContentSize());
-        assertEquals(" ", assertInstanceOf(Text.class, child.getContent(1)).getText());
+        assertEquals("\n", assertInstanceOf(Text.class, content.getLast()).getText());
+        Element child = assertInstanceOf(Element.class, content.get(1));
+        assertEquals(5, child.getContentSize());
+        assertEquals("\n  ", assertInstanceOf(Text.class, child.getContent(0)).getText());
+        assertEquals(" ", assertInstanceOf(Text.class, child.getContent(2)).getText());
         assertTrue(content.stream().allMatch(node -> node.getParent() == null));
     }
 

@@ -7,7 +7,6 @@ import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.jdom2.Attribute;
 import org.jdom2.Content;
@@ -31,9 +30,11 @@ import org.jdom2.util.NamespaceStack;
  * <ul>
  *     <li>comments, processing instructions and entity references are ignored</li>
  *     <li>adjacent text and CDATA nodes are one text (also when a comment was between them)</li>
- *     <li>text which consists only of whitespace is formatting and ignored, except a single space (e.g. between two
- *     elements of mixed content)</li>
  * </ul>
+ * <p>
+ * Whether a text which consists only of whitespace is content or formatting depends on the element:
+ * {@link #getAllContent(Element)} keeps it, {@link #getContent(Element)} ignores it between child elements.
+ * </p>
  */
 public final class XmlContents {
 
@@ -41,13 +42,31 @@ public final class XmlContents {
     }
 
     /**
-     * Returns the elements and texts of the element, see {@link XmlContents}. The elements are the children of the
-     * element, the texts are new {@link Text} nodes without parent.
+     * Returns the elements and texts of the element, see {@link XmlContents}. If the element has child elements, the
+     * texts which consist only of whitespace are formatting and left out; the text of an element without child
+     * elements is kept as it is. This is how xsonify reads an element without schema type. The elements are the
+     * children of the element, the texts are new {@link Text} nodes without parent.
      *
      * @param element the element
      * @return the content in document order
      */
     public static List<Content> getContent(Element element) {
+        List<Content> content = getAllContent(element);
+        if (!element.getChildren().isEmpty()) {
+            content.removeIf(child -> child instanceof Text text && Verifier.isAllXMLWhitespace(text.getText()));
+        }
+        return content;
+    }
+
+    /**
+     * Returns the elements and texts of the element, see {@link XmlContents}, including the texts which consist only
+     * of whitespace. The elements are the children of the element, the texts are new {@link Text} nodes without
+     * parent.
+     *
+     * @param element the element
+     * @return the content in document order
+     */
+    public static List<Content> getAllContent(Element element) {
         List<Content> content = new ArrayList<>();
         StringBuilder text = new StringBuilder();
         for (Content child : element.getContent()) {
@@ -66,12 +85,8 @@ public final class XmlContents {
         if (text.isEmpty()) {
             return;
         }
-        String value = text.toString();
+        content.add(new Text(text.toString()));
         text.setLength(0);
-        if (Verifier.isAllXMLWhitespace(value) && !value.equals(" ")) {
-            return;
-        }
-        content.add(new Text(value));
     }
 
     /**
@@ -102,14 +117,6 @@ public final class XmlContents {
     }
 
     /**
-     * @param element the element
-     * @return the concatenated texts of the element, each normalized with {@link #normalize(String)}
-     */
-    public static String getTextNormalized(Element element) {
-        return getTexts(element).stream().map(XmlContents::normalize).collect(Collectors.joining());
-    }
-
-    /**
      * Collapses each sequence of XML whitespace to a single space and removes leading and trailing whitespace.
      *
      * @param text the text
@@ -120,61 +127,29 @@ public final class XmlContents {
     }
 
     /**
-     * Returns the content like {@link #getContent(Element)}, with normalized texts. The texts are normalized as one
-     * text, not one by one: whitespace between a text and an element is kept as a single space, whitespace at the
-     * start and the end of the content is removed.
+     * Writes the content of the element as XML: the content of {@link #getAllContent(Element)} on every level, so the
+     * whitespace is kept. Namespace declarations are only written if the element doesn't declare them already.
      *
      * @param element the element
-     * @return the content in document order
-     */
-    public static List<Content> getNormalizedContent(Element element) {
-        List<Content> content = getContent(element);
-        int last = content.size() - 1;
-        for (int i = 0; i <= last; i++) {
-            if (content.get(i) instanceof Text text) {
-                text.setText(normalize(text.getText(), i > 0, i < last));
-            }
-        }
-        return content;
-    }
-
-    private static String normalize(String text, boolean keepLeading, boolean keepTrailing) {
-        String normalized = normalize(text);
-        boolean leading = keepLeading && Verifier.isXMLWhitespace(text.charAt(0));
-        boolean trailing = keepTrailing && Verifier.isXMLWhitespace(text.charAt(text.length() - 1));
-        if (normalized.isEmpty()) {
-            return leading && trailing ? " " : "";
-        }
-        return (leading ? " " : "") + normalized + (trailing ? " " : "");
-    }
-
-    /**
-     * Writes the content of the element as XML: the content of {@link #getContent(Element)}, or of
-     * {@link #getNormalizedContent(Element)} on every level. Namespace declarations are only written if the element
-     * doesn't declare them already.
-     *
-     * @param element   the element
-     * @param normalize whether the texts are normalized
      * @return the content as XML
      */
-    public static String encodeContent(Element element, boolean normalize) {
+    public static String encodeContent(Element element) {
         NamespaceStack namespaces = new NamespaceStack(element.getNamespacesInScope().toArray(Namespace[]::new));
-        return writeContent(copyContent(element, normalize, false), namespaces);
+        return writeContent(copyContent(element, false), namespaces);
     }
 
     /**
-     * Writes the content as an XML fragment whose child elements carry their own namespace context.
-     * The empty default namespace is written explicitly so a receiver can insert the fragment under a different
-     * default namespace.
+     * Writes the content like {@link #encodeContent(Element)}, as an XML fragment whose child elements carry their own
+     * namespace context. The empty default namespace is written explicitly so a receiver can insert the fragment under
+     * a different default namespace.
      *
-     * @param element   the element
-     * @param normalize whether the texts are normalized
+     * @param element the element
      * @return the content as XML
      */
-    public static String encodeStandaloneContent(Element element, boolean normalize) {
+    public static String encodeStandaloneContent(Element element) {
         // Leave the default namespace unspecified in the output context so even xmlns="" is written.
         NamespaceStack namespaces = new NamespaceStack(new Namespace[] { Namespace.XML_NAMESPACE });
-        return writeContent(copyContent(element, normalize, true), namespaces);
+        return writeContent(copyContent(element, true), namespaces);
     }
 
     private static String writeContent(List<Content> content, NamespaceStack namespaces) {
@@ -188,8 +163,8 @@ public final class XmlContents {
         return writer.toString();
     }
 
-    private static List<Content> copyContent(Element element, boolean normalize, boolean standalone) {
-        List<Content> content = normalize ? getNormalizedContent(element) : getContent(element);
+    private static List<Content> copyContent(Element element, boolean standalone) {
+        List<Content> content = getAllContent(element);
         List<Content> copy = new ArrayList<>(content.size());
         for (Content child : content) {
             if (child instanceof Element childElement) {
@@ -200,7 +175,7 @@ public final class XmlContents {
                         childCopy.setAttribute(attribute.clone());
                     }
                 }
-                childCopy.addContent(copyContent(childElement, normalize, standalone));
+                childCopy.addContent(copyContent(childElement, standalone));
                 if (standalone) {
                     addFragmentNamespaces(childElement, childCopy);
                 }
@@ -233,7 +208,7 @@ public final class XmlContents {
     }
 
     /**
-     * Parses XML content and applies the filtering of {@link #getContent(Element)} at every level.
+     * Parses XML content and applies the filtering of {@link #getAllContent(Element)} at every level.
      *
      * @param content    the content as XML
      * @param namespaces the namespaces in scope of the content
@@ -250,7 +225,7 @@ public final class XmlContents {
         xml.append('>').append(content).append("</root>");
         try {
             Element root = new SAXBuilder().build(new StringReader(xml.toString())).getRootElement();
-            return copyContent(root, false, false);
+            return copyContent(root, false);
         } catch (JDOMException | IOException exception) {
             throw new XmlException("Unable to decode content " + content, exception);
         }

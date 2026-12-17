@@ -60,14 +60,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *     <li>Patterns ({@code xs:pattern}) are translated into regular expressions of ECMAScript by {@link XsdRegex},
  *     with its limits; a pattern it can't translate isn't checked. Patterns of lists and unions aren't checked, and
  *     neither are patterns of types with an enumeration: it lists only the values which are valid for the type.</li>
- *     <li>Enumerations, length facets and patterns are checked against the string xml2json writes, not against the
- *     value after the {@code xs:whiteSpace} facet of the type. Attribute values are written unchanged, element texts
- *     unchanged unless {@link SerializerSettings#normalizeText()} is set. A valid value with whitespace its type
- *     collapses, e.g. a token with a leading space, therefore fails an enumeration or a length facet; patterns of
- *     such types allow whitespace around the value, but not runs of whitespace inside. The other way round,
- *     {@code normalizeText} collapses whitespace of {@code xs:string} texts, which can make a valid text too short for
- *     its length facets, or fail its pattern or enumeration if they need the whitespace, e.g. two spaces in a
- *     row.</li>
+ *     <li>xml2json writes values with their whitespace normalized by the {@code xs:whiteSpace} facet of their type,
+ *     so enumerations, length facets and patterns check the value XML Schema checks. JSON which isn't written by
+ *     xml2json can have values which aren't normalized: patterns of types which collapse whitespace allow whitespace
+ *     around the value, as XML Schema does, enumerations and length facets don't.</li>
  *     <li>Default and fixed values of elements aren't taken into account: an empty element with one is valid, but its
  *     empty string fails an enumeration, a minimum length or a pattern of its type.</li>
  *     <li>The content of a nillable element isn't required, whether the element has {@code xsi:nil} or not.</li>

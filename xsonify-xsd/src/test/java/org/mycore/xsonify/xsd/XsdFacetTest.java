@@ -128,6 +128,45 @@ public class XsdFacetTest {
     }
 
     @Test
+    public void normalize() {
+        String value = "\t a \r\n  b \n";
+        assertEquals(value, type("string").normalize(value));
+        assertEquals("  a     b  ", type("normalized").normalize(value));
+        assertEquals("a b", type("language").normalize(value));
+        assertEquals("", type("language").normalize(" \n "));
+        assertEquals("ab", XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE.apply("ab"));
+        assertEquals("a b", XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE.apply("a\tb"));
+    }
+
+    @Test
+    public void normalizeUnionMemberWhichFails() {
+        // Xerces' Base64 decoder throws an ArrayIndexOutOfBoundsException for a non-ASCII character
+        assertEquals(" Maß= ", type("base64OrString").normalize(" Maß= "));
+        assertEquals("TWE=", type("base64OrString").normalize(" TWE= "));
+    }
+
+    @Test
+    public void normalizeUnionWithQName() {
+        // a QName can't have a space, so the value is a string: without namespaces only the form is checked
+        assertEquals(" a  b ", type("qNameOrString").normalize(" a  b "));
+        assertEquals("x:a", type("qNameOrString").normalize(" x:a "));
+        assertEquals(" x:a:b ", type("qNameOrString").normalize(" x:a:b "));
+        // a list of QNames, and a QName in a nested union
+        assertEquals("a x:b", type("qNamesOrString").normalize(" a  x:b "));
+        assertEquals(" a; b ", type("qNamesOrString").normalize(" a; b "));
+        assertEquals(" a  b ", type("nestedQNameOrString").normalize(" a  b "));
+        assertEquals("x:a", type("nestedQNameOrString").normalize(" x:a "));
+        // an enumeration of QNames compares namespaces, which aren't known for a prefix: the string member keeps
+        // the value
+        assertEquals(" xs:a ", type("qNameEnumerationOrString").normalize(" xs:a "));
+        // unless all member types collapse whitespace
+        assertEquals("xs:a", type("qNameEnumerationOrInt").normalize(" xs:a "));
+        assertEquals("a b", type("qNameEnumerationOrInt").normalize(" a  b "));
+        // isValid still takes values of types which need namespaces as valid
+        assertTrue(type("qNameOrString").isValid(" a  b "));
+    }
+
+    @Test
     public void attribute() {
         XsdElementDeclaration root = xsd.getGlobalElementDeclaration(name("root"));
         XsdSimpleTypeDefinition unit = root.getAttribute(name("unit")).getType();

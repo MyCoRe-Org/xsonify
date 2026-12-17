@@ -348,7 +348,7 @@ public class SerializerRegressionTest {
 
     /**
      * json2xml used to write text and attribute values without escaping, so '&amp;' or '&lt;' gave XML which isn't
-     * well-formed, and it always normalized the text, even with normalizeText=false.
+     * well-formed, and it always normalized the text. The text of a xs:string is kept as it is.
      */
     @Test
     public void writtenXmlIsEscapedAndKeepsText() throws Exception {
@@ -363,7 +363,7 @@ public class SerializerRegressionTest {
                 <link href="https://example.org/?a=1&amp;b=&quot;2&quot;">Die </link>
               </extension>
             </root>""");
-        SerializerSettings settings = SerializerSettings.builder().normalizeText(false).build();
+        SerializerSettings settings = new SerializerSettings();
 
         ObjectNode json = JsonSchemaCheck.xml2json(xsd, settings, xml);
         Json2XmlSerializer json2xml = new Json2XmlSerializer(xsd, settings,

@@ -13,6 +13,7 @@ import org.jdom2.Document;
 import org.jdom2.Element;
 import org.jdom2.Namespace;
 import org.jdom2.Text;
+import org.jdom2.Verifier;
 import org.jdom2.output.Format;
 import org.jdom2.output.XMLOutputter;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
@@ -31,6 +32,7 @@ import org.mycore.xsonify.xml.XmlPath;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdAttributeDeclaration;
 import org.mycore.xsonify.xsd.XsdElementDeclaration;
+import org.mycore.xsonify.xsd.XsdSimpleTypeDefinition;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -129,7 +131,7 @@ public final class Xml2JsonSerializer extends SerializerBase {
         }
 
         // TEXT
-        if (context.hasText()) {
+        if (!context.normalizedText().isEmpty()) {
             handleText(context);
         }
 
@@ -219,20 +221,17 @@ public final class Xml2JsonSerializer extends SerializerBase {
         return nil != null && Set.of("true", "1").contains(nil.getValue().trim());
     }
 
-    private String getText(SerializationContext context) {
-        return settings().normalizeText() ? context.textNormalized() : context.text();
-    }
-
     /**
      * Converts the text of the given element to a JSON value, typed according to the schema, see
-     * {@link JsonPrimitive#toJson(String)}.
+     * {@link JsonPrimitive#toJson(String)}. The text is normalized by its type, see
+     * {@link SerializationContext#normalizedText()}.
      */
     private JsonNode toJsonValue(SerializationContext context) throws SerializationException {
         JsonPrimitive primitive = detectJsonPrimitive(context);
         if (isList(context)) {
-            return primitive.toJsonList(context.text());
+            return primitive.toJsonList(context.normalizedText());
         }
-        return primitive.toJson(getText(context));
+        return primitive.toJson(context.normalizedText());
     }
 
     private static boolean isList(SerializationContext context) {
@@ -441,7 +440,7 @@ public final class Xml2JsonSerializer extends SerializerBase {
     private void handleAttribute(SerializationContext context, Attribute attribute) throws SerializationException {
         ResolvedAttribute resolved = resolveAttribute(context, attribute);
         final String attributeName = getAttributeName(attribute, resolved);
-        final String attributeValue = attribute.getValue();
+        final String attributeValue = normalize(attribute, resolved);
         if (resolved.attribute() != null && resolved.attribute().omitted()) {
             return;
         }
@@ -451,6 +450,23 @@ public final class Xml2JsonSerializer extends SerializerBase {
             return;
         }
         context.json().set(attributeName, jsonPrimitive.toJson(attributeValue));
+    }
+
+    /**
+     * Normalizes the whitespace of an attribute value by the type of the attribute, as XML Schema does before it
+     * checks the value (see {@link XsdSimpleTypeDefinition#normalize(String)}). The types of the attributes the XML
+     * specifications define themselves, like {@code xml:lang}, all collapse whitespace. The value of an attribute
+     * without declaration (e.g. allowed by {@code xs:anyAttribute}) is kept as it is.
+     */
+    private static String normalize(Attribute attribute, ResolvedAttribute resolved) {
+        XsdSimpleTypeDefinition type = resolved.declaration() != null ? resolved.declaration().getType() : null;
+        if (type != null) {
+            return type.normalize(attribute.getValue());
+        }
+        if (JsonPrimitive.ofBuiltInAttribute(XmlExpandedName.of(attribute)) != null) {
+            return XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE.apply(attribute.getValue());
+        }
+        return attribute.getValue();
     }
 
     private JsonPrimitive detectJsonPrimitive(Attribute attribute,
@@ -514,8 +530,7 @@ public final class Xml2JsonSerializer extends SerializerBase {
     private void handleMixedContent(SerializationContext context)
         throws SerializationException {
         if (SerializerSettings.MixedContentHandling.UTF_8_ENCODING.equals(settings().mixedContentHandling())) {
-            String mixedContentAsString =
-                XmlContents.encodeStandaloneContent(context.xmlElement(), settings().normalizeText());
+            String mixedContentAsString = XmlContents.encodeStandaloneContent(context.xmlElement());
             if (!mixedContentAsString.isEmpty()) {
                 context.json().put(style().mixedContentKey(), mixedContentAsString);
             }
@@ -527,13 +542,15 @@ public final class Xml2JsonSerializer extends SerializerBase {
     private void serializeMixedContent(SerializationContext context)
         throws SerializationException {
         ArrayNode content = MAPPER.createArrayNode();
-        List<Content> childContentList = settings().normalizeText()
-            ? XmlContents.getNormalizedContent(context.xmlElement()) : context.content();
-        for (Content childContent : childContentList) {
+        for (Content childContent : context.mixedContent()) {
             if (childContent instanceof Element childElement) {
                 serializeMixedContentElement(context, childElement, content);
             } else if (childContent instanceof Text text) {
-                content.add(text.getText());
+                // the text of mixed content is kept, the text of a typed element inside it normalized by its type
+                String value = context.normalize(text.getText());
+                if (!value.isEmpty()) {
+                    content.add(value);
+                }
             }
         }
         context.json().set(style().mixedContentKey(), content);
@@ -651,30 +668,73 @@ public final class Xml2JsonSerializer extends SerializerBase {
         }
 
         /**
-         * @return the elements and texts of the element, see {@link XmlContents#getContent(Element)}
+         * Returns the elements and texts of the element, see {@link XmlContents}. Whether a text which consists only
+         * of whitespace is content depends on the type of the element, as in XML Schema: it is content of a simple
+         * type, simple content or mixed content; whitespace between the children of element-only content and in an
+         * empty element is formatting and ignored. An element without type (content of {@code xs:any}) has the
+         * content of {@link XmlContents#getContent(Element)}. A nil element has no content: whitespace an invalid one
+         * has is ignored too.
+         *
+         * @return the elements and texts of the element
          */
         public List<Content> content() {
             if (content == null) {
-                content = XmlContents.getContent(xmlElement);
+                content = buildContent();
             }
             return content;
         }
 
-        public boolean hasText() {
-            return content().stream().anyMatch(Text.class::isInstance);
+        /**
+         * Returns the elements and texts of an element written as mixed content. Unlike {@link #content()}, an element
+         * without type keeps the texts which consist only of whitespace: each text is written at its place between the
+         * elements, where it can separate words, e.g. {@code <b>Open</b> <i>Source</i>}.
+         *
+         * @return the elements and texts of the element
+         */
+        public List<Content> mixedContent() {
+            return type == null && !isNil(this) ? XmlContents.getAllContent(xmlElement) : content();
         }
 
+        private List<Content> buildContent() {
+            if (type == null && !isNil(this)) {
+                return XmlContents.getContent(xmlElement);
+            }
+            List<Content> allContent = XmlContents.getAllContent(xmlElement);
+            if (isNil(this) || type.getContent() == JsonType.Content.ELEMENT_ONLY
+                || type.getContent() == JsonType.Content.EMPTY) {
+                allContent.removeIf(child -> child instanceof Text text && Verifier.isAllXMLWhitespace(text.getText()));
+            }
+            return allContent;
+        }
+
+        /**
+         * @return the concatenated texts of {@link #content()}, unchanged
+         */
         public String text() {
             StringBuilder text = new StringBuilder();
             content().stream().filter(Text.class::isInstance).forEach(child -> text.append(child.getValue()));
             return text.toString();
         }
 
-        public String textNormalized() {
-            StringBuilder text = new StringBuilder();
-            content().stream().filter(Text.class::isInstance)
-                .forEach(child -> text.append(XmlContents.normalize(child.getValue())));
-            return text.toString();
+        /**
+         * @return the text of {@link #text()}, normalized by {@link #normalize(String)}
+         */
+        public String normalizedText() {
+            return normalize(text());
+        }
+
+        /**
+         * Normalizes the whitespace of a text by the type of the text, as XML Schema does before it checks the value
+         * (see {@link XsdSimpleTypeDefinition#normalize(String)}). The texts of mixed content, of an element without
+         * text type (empty or element-only content, which only an invalid document has text in) and of an element
+         * without type (content of {@code xs:any}) are kept as they are.
+         *
+         * @param text a text of this element
+         * @return the normalized text
+         */
+        public String normalize(String text) {
+            XsdSimpleTypeDefinition textType = type != null ? type.getTextType() : null;
+            return textType != null ? textType.normalize(text) : text;
         }
 
         public SerializationContext parentContext() {

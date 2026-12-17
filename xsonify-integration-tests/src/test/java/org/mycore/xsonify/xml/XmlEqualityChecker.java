@@ -67,7 +67,11 @@ public final class XmlEqualityChecker {
             if (content instanceof Element child) {
                 children.add(structure(child));
             } else if (content instanceof Text text) {
-                children.add(normalizeText ? XmlContents.normalize(text.getText()) : text.getText().trim());
+                String value = normalizeText ? XmlContents.normalize(text.getText()) : text.getText().trim();
+                // whitespace only: json2xml writes no text for an empty value
+                if (!value.isEmpty()) {
+                    children.add(value);
+                }
             }
         }
 

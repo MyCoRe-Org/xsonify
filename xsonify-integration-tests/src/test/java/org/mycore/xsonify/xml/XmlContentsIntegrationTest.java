@@ -16,10 +16,9 @@ public class XmlContentsIntegrationTest extends XmlBaseTest {
     public void encodeContent() throws Exception {
         Element accessCondition = getXml("/xml/mods-simple.xml").getRootElement()
             .getChild("accessCondition", MODS_NS);
-        assertEquals(ACCESS_STRING, XmlContents.encodeContent(accessCondition, true));
-        // the text as it is, the whitespace-only text between the elements is formatting
-        assertEquals("<access type=\"public\">\n      Open <b>S\n    </b>ource\n    </access>",
-            XmlContents.encodeContent(accessCondition, false));
+        // the content as it is, including its whitespace
+        assertEquals("\n    <access type=\"public\">\n      Open <b>S\n    </b>ource\n    </access>\n  ",
+            XmlContents.encodeContent(accessCondition));
     }
 
     @Test
@@ -27,7 +26,7 @@ public class XmlContentsIntegrationTest extends XmlBaseTest {
         List<Content> contentList = XmlContents.decodeContent(ACCESS_STRING, List.of());
         Element tempElement = new Element("temp");
         tempElement.addContent(contentList);
-        assertEquals(ACCESS_STRING, XmlContents.encodeContent(tempElement, true));
+        assertEquals(ACCESS_STRING, XmlContents.encodeContent(tempElement));
     }
 
 }

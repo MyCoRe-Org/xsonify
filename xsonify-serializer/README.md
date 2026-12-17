@@ -122,8 +122,9 @@ checked loosely or not at all:
   order key,
 - content of `xs:any` and attributes of `xs:anyAttribute`,
 - patterns of lists and unions; categories like `\p{L}` use the Unicode version of the validator, Xerces an older one,
-- enumerations, lengths and patterns are checked against the string as written, not after the `xs:whiteSpace` facet
-  of the type (patterns of types which collapse whitespace allow whitespace around the value),
+- whitespace in JSON not written by XML to JSON: XML to JSON normalizes values by their `xs:whiteSpace` facet (see
+  [Data Types](#data-types)), so a value like `" de "` only occurs in hand-written JSON. Patterns of types which
+  collapse whitespace allow it around the value, as XML Schema does; enumerations and lengths don't,
 - default and fixed values of elements: an empty element with one is valid, but its empty string can fail the checks
   of its type.
 
@@ -143,9 +144,6 @@ content, and other aspects are handled.
     - `ADD`: Include namespace declarations in the JSON.
     - `OMIT`: Exclude namespace declarations.
     - `ADD_IF_XS_ANY`: Include namespace declarations only for `xs:any` content.
-- **normalizeText**: (boolean) Normalize text content: each sequence of whitespace becomes a single space, leading and
-  trailing whitespace is removed. In mixed content, whitespace next to an element is kept as a single space. Default is
-  `true`.
 - **elementPrefixHandling**: Strategy for handling prefixes in element names.
     - `RETAIN_ORIGINAL`: Keep prefixes as in the source XML.
     - `OMIT_IF_NO_CONFLICT`: Omit prefixes if there are no naming conflicts.
@@ -164,9 +162,8 @@ content, and other aspects are handled.
     - `SIMPLIFY_SIMPLETYPE`: Simplify if it's an `xs:simpleType`.
     - `SIMPLIFY_IF_POSSIBLE`: Simplify when possible.
 - **mixedContentHandling**: How to handle mixed content.
-    - `UTF_8_ENCODING`: Write the mixed content as an XML string (normalized if `normalizeText` is set). The string
-      declares the namespaces it uses, including `xmlns=""` on elements without namespace, so it can be parsed on its
-      own.
+    - `UTF_8_ENCODING`: Write the mixed content as an XML string, with its whitespace unchanged. The string declares
+      the namespaces it uses, including `xmlns=""` on elements without namespace, so it can be parsed on its own.
     - `JSON_CONVERSION`: Convert mixed content to JSON.
 - **additionalNamespaceDeclarationStrategy**: Strategy for namespace declarations in XML output.
     - `NONE`: No special handling.
@@ -182,6 +179,7 @@ content, and other aspects are handled.
 - **emptyValueHandling**: How JSON to XML handles empty values, e.g. those a cleared form field leaves behind.
     - `KEEP`: Write empty elements and attributes (default).
     - `OMIT_OPTIONAL`: Leave out optional empty attributes and empty child elements, unless the parent needs them.
+      Whitespace alone is empty too in mixed content and for types which collapse whitespace, like `xs:token`.
 
 #### Example Usage
 
@@ -198,7 +196,7 @@ SerializerSettings settings = SerializerSettings.builder()
     .mixedContentHandling(MixedContentHandling.UTF_8_ENCODING)
     .build();
 
-SerializerSettings withoutNormalization = settings.toBuilder().normalizeText(false).build();
+SerializerSettings withArrays = settings.toBuilder().jsonStructure(JsonStructure.ENFORCE_ARRAY).build();
 ```
 
 #### Settings for Form Editing
@@ -246,6 +244,22 @@ change the text while the value stays the same for the schema:
 - leading zeros and a plus sign are lost: `<part order="0052">` becomes `"@order": 52` and `order="52"`,
 - `1` and `0` of `xs:boolean` become `true` and `false`.
 
+XML to JSON writes a value as XML Schema sees it, with its whitespace normalized by the `xs:whiteSpace` facet of
+its type, for elements and attributes alike:
+
+- `collapse` (`xs:token`, `xs:language`, `xs:NCName`, `xs:anyURI`, numbers, dates, lists, ...): whitespace at the
+  start and the end is removed, runs of whitespace become one space: `<code> doi </code>` becomes `"code": "doi"`,
+- `replace` (`xs:normalizedString`): tabs and line breaks become spaces,
+- `preserve` (`xs:string`): the value is kept as it is, so `<nonSort>Die </nonSort>` keeps its space.
+
+A union is normalized by the first member type the value is valid for. The attributes the XML specifications define,
+like `xml:lang`, collapse whitespace. Whitespace which is content is kept: the text of mixed content (also as an XML
+string, `UTF_8_ENCODING`) and the values of `xs:any` content and of attributes without declaration. Whitespace between
+the child elements of element-only content, and of `xs:any` content outside of mixed content, is formatting and not
+written (see [Text in xs:any Content](#text-in-xsany-content)). For content described by the schema, a round trip
+therefore only loses whitespace the schema ignores, so enumerations, lengths and patterns of the JSON Schema check the
+same value as XML Schema.
+
 Values without a JSON representation, like `INF`, `-INF` and `NaN` of `xs:double`, or values that don't match their
 type, are kept as JSON strings.
 
@@ -258,6 +272,22 @@ An element with `xsi:nil="true"` and no other attribute is `null`: `<measure xsi
 an object with `"@xsi:nil": true`. JSON to XML rejects `null` for an element that is not nillable; content of `xs:any`
 has no declaration and may always be `null`. If the JSON has to keep a namespace declaration of the element, for
 example on the topmost element of `xs:any` content, it is an object as well.
+
+### Text in xs:any Content
+
+An element in `xs:any` content has no type, so xsonify can't know whether it has mixed content. Outside of mixed
+content it is written as an object, with one key for all its text. If it has text and child elements, the position of
+the text is lost, and JSON to XML writes the text before the child elements. Whitespace between two child elements is
+lost completely:
+
+| XML                                | JSON                                                    | XML after a round trip            |
+|------------------------------------|---------------------------------------------------------|-----------------------------------|
+| `<p>An <b>Open</b> Source</p>`     | `"p": { "$": "An  Source", "b": { "$": "Open" } }`      | `<p>An  Source<b>Open</b></p>`    |
+| `<p><b>Open</b> <i>Source</i></p>` | `"p": { "b": { "$": "Open" }, "i": { "$": "Source" } }` | `<p><b>Open</b><i>Source</i></p>` |
+
+If the element which contains the `xs:any` is declared with `mixed="true"`, like `mods:extension` and
+`mods:accessCondition`, its whole content is written as mixed content and nothing of this is lost. Use this for
+`xs:any` content with running text, e.g. XHTML.
 
 ## Migrating to 2.0
 
@@ -272,6 +302,9 @@ example on the topmost element of `xs:any` content, it is an object as well.
 - JSON written by xsonify 1.x isn't supported: convert the XML again with 2.0. The `$index` key of 1.1 is no longer
   read, and an array of strings for a repeatable list-typed element (e.g. `xs:NMTOKENS`) is now read as the items of
   one list, not as several elements.
+- The setting `normalizeText` was removed. XML to JSON normalizes whitespace by the `xs:whiteSpace` facet of each
+  value's type instead, see [Data Types](#data-types): values of `xs:string` and mixed content are no longer collapsed,
+  values of types like `xs:token` are also normalized in attributes.
 - `SerializerStyle` has no `indexKey` anymore, so its canonical constructor takes six arguments with `orderKey`
   last. The six-argument constructor of 1.1 (with `indexKey` last) was removed: a 1.1 call still compiles, but its
   last argument is now used as the order key.

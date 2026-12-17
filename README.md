@@ -31,15 +31,18 @@ XML documents are [JDOM2](http://www.jdom.org/) documents (`org.jdom2.Document`,
 adds what xsonify needs on top of JDOM: names and paths (`XmlName`, `XmlExpandedName`, `XmlPath`), the content of an
 element as xsonify sees it (`XmlContents`) and namespace helpers (`XmlNamespaces`).
 
-xsonify only looks at elements and text: comments, processing instructions and entity references are ignored, adjacent
-text and CDATA nodes are one text, and text consisting only of whitespace is formatting and ignored, except a single
-space.
+xsonify only looks at elements and text: comments, processing instructions and entity references are ignored, and
+adjacent text and CDATA nodes are one text. Whether text consisting only of whitespace is content or formatting depends
+on the element: `XmlContents.getAllContent` keeps it, `getContent` ignores it between child elements. The serializer
+decides by the schema type of the element.
 
 Be aware that JDOM's `Namespace.equals` compares the URIs only. `XmlName` and `XmlNamespaces.same` compare the prefixes
 too.
 
 ## LIMITATIONS, BUGS AND TODO
 
+* text between the child elements of `xs:any` content loses its position, unless the `xs:any` is in mixed content, see
+  the [xsonify-serializer README](xsonify-serializer/README.md#text-in-xsany-content).
 * mods uses different xlink namespace than mycore. Currently, the check is deactivated in xsonify, but shouldn't be
   because it can lead to unexpected behaviour.
 * remove fixed values of xsd -> optional

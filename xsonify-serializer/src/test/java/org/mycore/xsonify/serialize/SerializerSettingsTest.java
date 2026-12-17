@@ -1,11 +1,13 @@
 package org.mycore.xsonify.serialize;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 import org.mycore.xsonify.serialize.SerializerSettings.EmptyValueHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.FixedAttributeHandling;
+import org.mycore.xsonify.serialize.SerializerSettings.JsonStructure;
 import org.mycore.xsonify.serialize.SerializerSettings.MixedContentHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
 
@@ -24,10 +26,10 @@ public class SerializerSettingsTest {
             .namespaceDeclaration(NamespaceDeclaration.ADD)
             .build();
         assertEquals(settings, settings.toBuilder().build());
-        SerializerSettings changed = settings.toBuilder().normalizeText(false).build();
-        assertEquals(false, changed.omitRootElement());
+        SerializerSettings changed = settings.toBuilder().jsonStructure(JsonStructure.ENFORCE_ARRAY).build();
+        assertFalse(changed.omitRootElement());
         assertEquals(NamespaceDeclaration.ADD, changed.namespaceDeclaration());
-        assertEquals(false, changed.normalizeText());
+        assertEquals(JsonStructure.ENFORCE_ARRAY, changed.jsonStructure());
 
         SerializerStyle style = SerializerStyle.builder().attributePrefix("_").textKey("#text").build();
         assertEquals(style, style.toBuilder().build());

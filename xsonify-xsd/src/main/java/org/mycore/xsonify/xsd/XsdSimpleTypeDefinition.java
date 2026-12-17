@@ -45,6 +45,7 @@ public final class XsdSimpleTypeDefinition {
 
     /**
      * The values of the {@code xs:whiteSpace} facet: how whitespace in a value is normalized before it is checked.
+     * Whitespace is the whitespace of XML: space, tab, carriage return and line feed.
      */
     public enum WhiteSpace {
         /**
@@ -59,7 +60,53 @@ public final class XsdSimpleTypeDefinition {
          * Like {@link #REPLACE}, then runs of spaces are collapsed into one, and spaces at the start and the end are
          * removed.
          */
-        COLLAPSE
+        COLLAPSE;
+
+        /**
+         * Normalizes a value as this facet value prescribes.
+         *
+         * @param value the value
+         * @return the normalized value
+         */
+        public String apply(String value) {
+            return switch (this) {
+                case PRESERVE -> value;
+                case REPLACE -> replace(value);
+                case COLLAPSE -> collapse(value);
+            };
+        }
+
+        private static String replace(String value) {
+            StringBuilder result = null;
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c == '\t' || c == '\n' || c == '\r') {
+                    if (result == null) {
+                        result = new StringBuilder(value);
+                    }
+                    result.setCharAt(i, ' ');
+                }
+            }
+            return result != null ? result.toString() : value;
+        }
+
+        private static String collapse(String value) {
+            StringBuilder result = new StringBuilder(value.length());
+            boolean space = false;
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                    space = !result.isEmpty();
+                } else {
+                    if (space) {
+                        result.append(' ');
+                        space = false;
+                    }
+                    result.append(c);
+                }
+            }
+            return result.toString();
+        }
     }
 
     /**
@@ -170,7 +217,7 @@ public final class XsdSimpleTypeDefinition {
     /**
      * Returns the value of a constraining facet in effect for this type: set by this type or inherited from a type it
      * is derived from, including the built-in types (e.g. {@code minInclusive} -128 of {@code xs:byte}).
-     *
+     * <p>
      * The value is in the canonical form of the type (e.g. {@code 0.0} for {@code <xs:minExclusive value="0"/>} of an
      * {@code xs:decimal}): Xerces keeps only the value of a facet, not how it is written. Unlike the values of
      * {@link #getEnumeration()}, which are kept as written.
@@ -218,19 +265,71 @@ public final class XsdSimpleTypeDefinition {
      * @return true if the value is valid
      */
     public boolean isValid(String value) {
-        if (!(type instanceof XSSimpleType simpleType) || needsNamespaces(type)) {
+        if (needsNamespaces(type)) {
             return true;
         }
-        ValidationState context = new ValidationState();
+        return validate(value, new ValidationState());
+    }
+
+    /**
+     * @return the whiteSpace facet of this type, for a union the facet all its member types share, also those of
+     * nested unions; null if they differ
+     */
+    private WhiteSpace getSharedWhiteSpace() {
+        if (getVariety() != Variety.UNION) {
+            return getWhiteSpace();
+        }
+        WhiteSpace shared = null;
+        for (XsdSimpleTypeDefinition memberType : getMemberTypes()) {
+            WhiteSpace whiteSpace = memberType.getSharedWhiteSpace();
+            if (whiteSpace == null || (shared != null && shared != whiteSpace)) {
+                return null;
+            }
+            shared = whiteSpace;
+        }
+        return shared;
+    }
+
+    /**
+     * Returns whether a value can be a value of this type, to find the member type of a union value. Unlike
+     * {@link #isValid(String)}, a type which needs the namespaces of a document checks the value as far as it can:
+     * a {@code xs:QName} must have the form of one, with any prefix bound. Its enumeration compares namespaces too,
+     * so a value of an enumeration of {@code xs:QName} is rejected.
+     */
+    private boolean accepts(String value) {
+        if (!needsNamespaces(type)) {
+            return isValid(value);
+        }
+        return validate(value, new AnyPrefixValidationState());
+    }
+
+    private boolean validate(String value, ValidationState context) {
+        if (!(type instanceof XSSimpleType simpleType)) {
+            return true;
+        }
         // no IDs, ID references and entities of a document
         context.setExtraChecking(false);
         context.setFacetChecking(true);
         try {
             simpleType.validate(value, context, new ValidatedInfo());
             return true;
-        } catch (InvalidDatatypeValueException invalid) {
+        } catch (InvalidDatatypeValueException | RuntimeException invalid) {
+            // Xerces' parsers can fail with a RuntimeException, e.g. its Base64 decoder on a non-ASCII character
             return false;
         }
+    }
+
+    /**
+     * A validation context which binds every prefix, to check the form of {@code xs:QName} values without the
+     * namespaces of a document.
+     */
+    private static final class AnyPrefixValidationState extends ValidationState {
+
+        @Override
+        public String getURI(String prefix) {
+            return prefix.isEmpty() ? null : "urn:xsonify:prefix:" + prefix;
+        }
+
     }
 
     private static boolean needsNamespaces(XSSimpleTypeDefinition type) {
@@ -266,6 +365,34 @@ public final class XsdSimpleTypeDefinition {
             case "collapse" -> WhiteSpace.COLLAPSE;
             default -> WhiteSpace.PRESERVE;
         };
+    }
+
+    /**
+     * Normalizes the whitespace of a value as XML Schema does before it checks the value, by the
+     * {@link #getWhiteSpace() whiteSpace facet}: the result is the value as a validator sees it, e.g. {@code "de"} for
+     * the {@code xs:language} value {@code " de "}. A union has no whiteSpace facet of its own: a value of a union is
+     * normalized by the whiteSpace facet all its member types share, otherwise by the first member type it is valid
+     * for, and kept unchanged if it is valid for none. A member type which needs the namespaces of a document, like
+     * {@code xs:QName}, is checked as far as possible without them: the form, not the namespace of the prefix. Its
+     * enumeration can't be checked, so a member with an enumeration of {@code xs:QName} values is skipped.
+     *
+     * @param value the value as written in a document
+     * @return the normalized value
+     */
+    public String normalize(String value) {
+        if (getVariety() != Variety.UNION) {
+            return getWhiteSpace().apply(value);
+        }
+        WhiteSpace shared = getSharedWhiteSpace();
+        if (shared != null) {
+            return shared.apply(value);
+        }
+        for (XsdSimpleTypeDefinition memberType : getMemberTypes()) {
+            if (memberType.accepts(value)) {
+                return memberType.normalize(value);
+            }
+        }
+        return value;
     }
 
     /**

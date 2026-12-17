@@ -195,11 +195,18 @@ public class Json2XmlEmptyValueTest {
             { "title": "t", "abstract": { "$content": "<b>important</b>" } }"""));
         assertEquals("<root><title>t</title></root>", json2xml(string, """
             { "title": "t", "abstract": { "$content": "" } }"""));
+        // whitespace only, e.g. the line break a cleared text editor leaves behind
+        assertEquals("<root><title>t</title></root>", json2xml(string, """
+            { "title": "t", "abstract": { "$content": "\\n" } }"""));
+        assertEquals("<root><title>t</title><abstract><b /></abstract></root>", json2xml(string, """
+            { "title": "t", "abstract": { "$content": "\\n<b/>\\n" } }""").replaceAll("[\r\n]", ""));
         // mixed content as JSON
         assertEquals("<root><title>t</title><abstract>x<b /></abstract></root>", json2xml(OMIT, """
             { "title": "t", "abstract": { "$content": ["x", { "$name": "b", "$content": [] }] } }"""));
         assertEquals("<root><title>t</title></root>", json2xml(OMIT, """
             { "title": "t", "abstract": { "$content": [""] } }"""));
+        assertEquals("<root><title>t</title></root>", json2xml(OMIT, """
+            { "title": "t", "abstract": { "$content": [" ", "\\n"] } }"""));
     }
 
     @Test

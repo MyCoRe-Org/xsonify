@@ -2,6 +2,7 @@ package org.mycore.xsonify.xsd;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -585,7 +586,7 @@ public final class XsdRegex {
         if (c > 0xFFFF || (c > 0x20 && c < 0x7F) || Character.isLetterOrDigit(c) || isMark(c)) {
             return Character.toString(c);
         }
-        return String.format("\\u%04X", c);
+        return String.format(Locale.ROOT, "\\u%04X", c);
     }
 
     private static boolean isMark(int c) {

@@ -44,7 +44,7 @@ An attribute with its simple type, fixed value and whether it is required; a sim
 union), base, item and member types, its enumeration (`getEnumeration`) and the facets length, minLength, maxLength,
 minInclusive, maxInclusive, minExclusive and maxExclusive (`getFacet`), each in effect for the type: set by the type or
 inherited, including the bounds of built-in types like `xs:byte`. Also its patterns (`getPatterns`, one per
-derivation step), its `xs:whiteSpace` facet (`getWhiteSpace`), and whether a value is valid with all facets
+derivation step), its `xs:whiteSpace` facet (`getWhiteSpace`, applied to a value by `normalize`), and whether a value is valid with all facets
 (`isValid`).
 
 ### `XsdRegex`
