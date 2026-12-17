@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
+import java.io.StringReader;
 import java.util.List;
 
 import org.jdom2.Document;
@@ -21,6 +22,7 @@ import org.mycore.xsonify.serialize.SerializerSettings.PlainTextHandling;
 import org.mycore.xsonify.xml.XmlExpandedName;
 import org.mycore.xsonify.xsd.Xsd;
 import org.mycore.xsonify.xsd.XsdUtil;
+import org.mycore.xsonify.xsd.XsdValidator;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -112,12 +114,12 @@ public class JsonSchemaGeneratorTest {
         assertEquals(3, def(schema, "code").get("maxLength").asInt());
 
         JsonNode document = schema;
-        // INF, -INF and NaN are strings
+        // INF, -INF and NaN are strings, checked by a pattern, which applies only to strings
         JsonNode measure = document.get("properties").get("measure");
-        assertEquals("number", measure.get("anyOf").get(0).get("type").asText());
-        assertEquals("INF", measure.get("anyOf").get(1).get("enum").get(0).asText());
+        assertEquals(List.of("number", "string"), strings(measure.get("anyOf").get(0).get("type")));
+        assertTrue(measure.get("anyOf").get(0).get("pattern").asText().contains("INF|-INF|NaN"));
         // nillable
-        assertEquals("null", measure.get("anyOf").get(2).get("type").asText());
+        assertEquals("null", measure.get("anyOf").get(1).get("type").asText());
         // a list is an array of its items
         assertEquals("array", def(schema, "codes").get("type").asText());
         assertEquals("integer", def(schema, "codes").get("items").get("type").asText());
@@ -340,6 +342,98 @@ public class JsonSchemaGeneratorTest {
             {"@lang": " de-DE\\n", "@key": " abc "}""");
         assertInvalid(schema, """
             {"orcid": " 0000-0002-1825-0097"}""");
+    }
+
+    /**
+     * A union whose values are strings is one pattern with an alternative for each member, a union whose values are
+     * numbers has the ranges of its members. Both without alternatives (anyOf), as far as possible: forms render them
+     * as a choice.
+     */
+    @Test
+    public void unions() throws Exception {
+        Xsd unionXsd = XsdUtil.getXsdFromResource("unionTest.xsd");
+        XmlExpandedName root = new XmlExpandedName("unions", "https://test.com/union");
+        ObjectNode schema = new JsonSchemaGenerator(unionXsd).generate(root);
+        // like xml:lang: a language, with whitespace around it as it collapses, or the empty string
+        assertEquals("^(?:[ \\t\\n\\r]*(?:(?:[a-zA-Z]{1,8})(?:-[a-zA-Z0-9]{1,8})*)[ \\t\\n\\r]*|(?:))$",
+            def(schema, "lang").get("pattern").asText());
+        assertEquals("#/$defs/lang", schema.at("/properties/@lang/$ref").asText());
+        assertTrue(def(schema, "dateType").get("pattern").asText().startsWith("^(?:(?:createdate|modifydate)|"));
+        assertEquals(List.of("createdate", "mcr-x:y"), strings(def(schema, "someDateTypes").get("enum")));
+        // the pattern of the union itself is a lookahead
+        assertTrue(def(schema, "shortLangOrToken").get("pattern").asText().startsWith("^(?=[ \\t\\n\\r]*(?:"));
+        // the values of the enumeration as xml2json writes them
+        assertEquals(List.of("a b"), strings(def(schema, "someUris").get("enum")));
+        // any string
+        for (String name : List.of("shortDateType", "langOrString", "langOrCode", "hexOrLang", "someHexOrTokens",
+            "hex", "countOrUnknown", "someCounts")) {
+            assertEquals(MAPPER.readTree("{\"type\": \"string\"}"), def(schema, name), name);
+        }
+        assertEquals(MAPPER.readTree("""
+            {"type": ["number", "string"], "pattern": "^[ \\\\t\\\\n\\\\r]*(?:INF|-INF|NaN)[ \\\\t\\\\n\\\\r]*$"}"""),
+            def(schema, "number"));
+        assertEquals("[1.5,\"INF\"]", def(schema, "someNumbers").get("enum").toString());
+        // 0 and 1 of xs:boolean are numbers: in the range of xs:int, not of xs:positiveInteger
+        assertEquals(List.of("integer", "string"), strings(def(schema, "flagOrInt").get("type")));
+        assertFalse(def(schema, "flagOrInt").has("anyOf"));
+        assertEquals(List.of("number", "string"), strings(def(schema, "flagOrPositive").get("type")));
+        assertEquals(3, def(schema, "flagOrPositive").get("anyOf").size());
+        assertEquals("number", def(schema, "percentOrPermille").get("type").asText());
+
+        assertValid(schema, """
+            {"@lang": "de-DE", "dateType": "mcr-x:y", "dateTypeOrLang": "", "someDateTypes": "createdate",
+             "shortLangOrToken": " en-US ", "shortDateType": "mcr-abc:defghi", "langOrString": "x y", "langOrCode": "de de", "countOrUnknown": "-5",
+             "someCounts": "2", "number": 1.5, "someNumbers": "INF", "flagOrPositive": 0, "flagOrInt": "true",
+             "percentOrPermille": 500, "float": "-INF"}""");
+        assertValid(schema, """
+            {"@lang": " en\\n", "dateTypeOrLang": "en", "number": "NaN", "flagOrPositive": "false", "flagOrInt": -1,
+             "float": 1.5}""");
+        assertValid(schema, """
+            {"@lang": "", "dateTypeOrLang": "createdate", "flagOrPositive": 5}""");
+        assertInvalid(schema, """
+            {"@lang": "de de"}""");
+        assertInvalid(schema, """
+            {"@lang": " "}""");
+        assertInvalid(schema, """
+            {"dateType": "mcr-x:y:z"}""");
+        assertInvalid(schema, """
+            {"dateType": "deletedate"}""");
+        assertInvalid(schema, """
+            {"dateTypeOrLang": "de de"}""");
+        assertInvalid(schema, """
+            {"someDateTypes": "modifydate"}""");
+        assertInvalid(schema, """
+            {"shortLangOrToken": "abcdef"}""");
+        assertInvalid(schema, """
+            {"number": "1.5"}""");
+        assertInvalid(schema, """
+            {"someNumbers": 2.5}""");
+        assertInvalid(schema, """
+            {"flagOrPositive": -1}""");
+        assertInvalid(schema, """
+            {"flagOrPositive": "1"}""");
+        assertInvalid(schema, """
+            {"flagOrInt": 1.5}""");
+        assertInvalid(schema, """
+            {"percentOrPermille": 1001}""");
+        assertInvalid(schema, """
+            {"float": "x"}""");
+
+        // the JSON xml2json writes for valid documents
+        Document xml = new SAXBuilder().build(new StringReader("""
+            <unions xmlns="https://test.com/union" lang=" de ">
+              <dateType>mcr-a:b</dateType><dateTypeOrLang/><someDateTypes>mcr-x:y</someDateTypes>
+              <shortLangOrToken> x.y </shortLangOrToken><shortDateType>
+                createdate
+              </shortDateType>
+              <hexOrLang>0a</hexOrLang><someHexOrTokens>0a</someHexOrTokens><hex>0a</hex><someUris>a  b</someUris><langOrString> x </langOrString><langOrCode>abc</langOrCode>
+              <countOrUnknown> 05 </countOrUnknown><someCounts>01</someCounts><number> INF </number>
+              <someNumbers>1.50</someNumbers><flagOrPositive> 1 </flagOrPositive><flagOrInt>true</flagOrInt>
+              <percentOrPermille>50</percentOrPermille><float>NaN</float>
+            </unions>"""));
+        assertEquals(List.of(), new XsdValidator(unionXsd).validate(xml), "invalid test document");
+        ObjectNode json = new Xml2JsonSerializer(unionXsd).serialize(xml);
+        assertEquals(List.of(), REGISTRY.getSchema(schema).validate(json), json.toPrettyString());
     }
 
     private static ObjectNode generate(SerializerSettings settings) {

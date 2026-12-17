@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="https://test.com/union"
+           xmlns="https://test.com/union" elementFormDefault="qualified">
+
+  <!-- like xml:lang: a language or the empty string -->
+  <xs:simpleType name="lang">
+    <xs:union memberTypes="xs:language">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value=""/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+
+  <!-- like servdateTypeType of MyCoRe: an enumeration or one of two patterns -->
+  <xs:simpleType name="baseDateType">
+    <xs:restriction base="xs:normalizedString">
+      <xs:enumeration value="createdate"/>
+      <xs:enumeration value="modifydate"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="mcrDateType">
+    <xs:restriction base="xs:normalizedString">
+      <xs:pattern value="mcr-[a-zA-Z]{1,8}:[\c-[:]]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="dateType">
+    <xs:union memberTypes="baseDateType mcrDateType"/>
+  </xs:simpleType>
+
+  <!-- a nested union -->
+  <xs:simpleType name="dateTypeOrLang">
+    <xs:union memberTypes="dateType lang"/>
+  </xs:simpleType>
+
+  <!-- the enumeration of the union itself -->
+  <xs:simpleType name="someDateTypes">
+    <xs:restriction base="dateType">
+      <xs:enumeration value="createdate"/>
+      <xs:enumeration value="mcr-x:y"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- the pattern of the union itself: XML Schema checks it on the collapsed value, so only if all members collapse -->
+  <xs:simpleType name="langOrToken">
+    <xs:union memberTypes="xs:language xs:NMTOKEN"/>
+  </xs:simpleType>
+  <xs:simpleType name="shortLangOrToken">
+    <xs:restriction base="langOrToken">
+      <xs:pattern value=".{1,5}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <!-- any string: Xerces checks element content with collapsed whitespace, xml2json keeps that of
+       xs:normalizedString -->
+  <xs:simpleType name="shortDateType">
+    <xs:restriction base="dateType">
+      <xs:pattern value=".{1,10}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- any string: a member without pattern -->
+  <xs:simpleType name="langOrString">
+    <xs:union memberTypes="lang xs:string"/>
+  </xs:simpleType>
+
+  <!-- any string: a member with a length facet -->
+  <xs:simpleType name="langOrCode">
+    <xs:union memberTypes="lang">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:maxLength value="3"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+
+  <!-- any string: the values of xs:hexBinary aren't compared as text, 0a equals 0A -->
+  <xs:simpleType name="hex">
+    <xs:restriction base="xs:hexBinary">
+      <xs:enumeration value="0A"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="hexOrLang">
+    <xs:union memberTypes="hex xs:language"/>
+  </xs:simpleType>
+  <xs:simpleType name="someHexOrTokens">
+    <xs:restriction>
+      <xs:simpleType>
+        <xs:union memberTypes="xs:hexBinary xs:token"/>
+      </xs:simpleType>
+      <xs:enumeration value="0A"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- Xerces keeps the whitespace of the value of the enumeration, xml2json collapses it -->
+  <xs:simpleType name="someUris">
+    <xs:restriction>
+      <xs:simpleType>
+        <xs:union memberTypes="xs:language xs:anyURI"/>
+      </xs:simpleType>
+      <xs:enumeration value="a  b"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- any string: numbers are written as strings, the enumeration of the union isn't checked -->
+  <xs:simpleType name="countOrUnknown">
+    <xs:union memberTypes="xs:integer">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="unknown"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+  <xs:simpleType name="someCounts">
+    <xs:restriction base="countOrUnknown">
+      <xs:enumeration value="1"/>
+      <xs:enumeration value="unknown"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- like mycoreNumber of MyCoRe -->
+  <xs:simpleType name="number">
+    <xs:union memberTypes="xs:decimal xs:float xs:double"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="someNumbers">
+    <xs:restriction base="number">
+      <xs:enumeration value="1.5"/>
+      <xs:enumeration value="INF"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- 0 and 1 of the boolean are numbers, true and false strings -->
+  <xs:simpleType name="flagOrPositive">
+    <xs:union memberTypes="xs:boolean xs:positiveInteger"/>
+  </xs:simpleType>
+
+  <!-- 0 and 1 are int values too -->
+  <xs:simpleType name="flagOrInt">
+    <xs:union memberTypes="xs:boolean xs:int"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="percent">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="permille">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1000"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- two ranges: alternatives -->
+  <xs:simpleType name="percentOrPermille">
+    <xs:union memberTypes="percent permille"/>
+  </xs:simpleType>
+
+  <xs:element name="unions">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="dateType" type="dateType" minOccurs="0"/>
+        <xs:element name="dateTypeOrLang" type="dateTypeOrLang" minOccurs="0"/>
+        <xs:element name="someDateTypes" type="someDateTypes" minOccurs="0"/>
+        <xs:element name="shortLangOrToken" type="shortLangOrToken" minOccurs="0"/>
+        <xs:element name="shortDateType" type="shortDateType" minOccurs="0"/>
+        <xs:element name="hexOrLang" type="hexOrLang" minOccurs="0"/>
+        <xs:element name="someHexOrTokens" type="someHexOrTokens" minOccurs="0"/>
+        <xs:element name="hex" type="hex" minOccurs="0"/>
+        <xs:element name="someUris" type="someUris" minOccurs="0"/>
+        <xs:element name="langOrString" type="langOrString" minOccurs="0"/>
+        <xs:element name="langOrCode" type="langOrCode" minOccurs="0"/>
+        <xs:element name="countOrUnknown" type="countOrUnknown" minOccurs="0"/>
+        <xs:element name="someCounts" type="someCounts" minOccurs="0"/>
+        <xs:element name="number" type="number" minOccurs="0"/>
+        <xs:element name="someNumbers" type="someNumbers" minOccurs="0"/>
+        <xs:element name="flagOrPositive" type="flagOrPositive" minOccurs="0"/>
+        <xs:element name="flagOrInt" type="flagOrInt" minOccurs="0"/>
+        <xs:element name="percentOrPermille" type="percentOrPermille" minOccurs="0"/>
+        <xs:element name="float" type="xs:float" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="lang" type="lang"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

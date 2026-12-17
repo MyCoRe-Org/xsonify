@@ -59,6 +59,8 @@ public final class XsdRegex {
 
     private static final String SPACE = " \\t\\n\\r";
 
+    private static final String SPACES = "[" + SPACE + "]*";
+
     // like Xerces, which leaves out the line and paragraph separators too
     private static final String DOT = "[^\\n\\r\\u2028\\u2029]";
 
@@ -201,6 +203,19 @@ public final class XsdRegex {
      * @return the anchored regular expression of ECMAScript, or empty if no pattern can be translated
      */
     public static Optional<String> toEcmaScript(List<String> xsdRegexes, boolean surroundingWhitespace) {
+        return toEcmaScriptAlternative(xsdRegexes, surroundingWhitespace).map(alternative -> "^" + alternative + "$");
+    }
+
+    /**
+     * Translates regular expressions of XML Schema like {@link #toEcmaScript(List, boolean)}, but without the anchors:
+     * the result is an alternative of a larger regular expression which ends where the value ends, like {@code A} in
+     * {@code ^(?:A|B)$}. Its lookaheads look up to the end of the value.
+     *
+     * @param xsdRegexes            the regular expressions of XML Schema
+     * @param surroundingWhitespace true to allow spaces, tabs and line breaks before and after the value
+     * @return the regular expression of ECMAScript, not anchored, or empty if no pattern can be translated
+     */
+    public static Optional<String> toEcmaScriptAlternative(List<String> xsdRegexes, boolean surroundingWhitespace) {
         List<String> translated = new ArrayList<>();
         for (String xsdRegex : xsdRegexes) {
             try {
@@ -212,13 +227,37 @@ public final class XsdRegex {
         if (translated.isEmpty()) {
             return Optional.empty();
         }
-        String space = surroundingWhitespace ? "[" + SPACE + "]*" : "";
-        StringBuilder result = new StringBuilder("^").append(space);
+        String space = surroundingWhitespace ? SPACES : "";
+        StringBuilder result = new StringBuilder(space);
         for (int i = 0; i < translated.size() - 1; i++) {
             result.append("(?=(?:").append(translated.get(i)).append(')').append(space).append("$)");
         }
-        result.append("(?:").append(translated.getLast()).append(')').append(space).append('$');
+        result.append("(?:").append(translated.getLast()).append(')').append(space);
         return Optional.of(result.toString());
+    }
+
+    /**
+     * Returns a regular expression of ECMAScript which matches a value literally, not anchored, e.g. {@code a\.b} for
+     * {@code a.b}.
+     *
+     * @param value the value
+     * @return the regular expression
+     */
+    public static String quote(String value) {
+        StringBuilder result = new StringBuilder();
+        value.codePoints().forEach(c -> result.append(escapeOutside(c)));
+        return result.toString();
+    }
+
+    /**
+     * Allows spaces, tabs and line breaks around a regular expression, as {@link #toEcmaScript(List, boolean)} does
+     * for the patterns of a type which collapses whitespace.
+     *
+     * @param regex the regular expression of ECMAScript, not anchored
+     * @return the regular expression with optional whitespace before and after it
+     */
+    public static String withSurroundingWhitespace(String regex) {
+        return SPACES + "(?:" + regex + ")" + SPACES;
     }
 
     /**

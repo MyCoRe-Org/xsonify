@@ -6,12 +6,17 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.mycore.xsonify.serialize.SerializerSettings.MixedContentHandling;
 import org.mycore.xsonify.serialize.SerializerSettings.NamespaceDeclaration;
@@ -62,8 +67,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *     {@code xsi:noNamespaceSchemaLocation} are allowed on the root element, {@code xsi:nil} on nillable elements.
  *     {@code xsi:type} isn't allowed: xsonify serializes an element with its declared type.</li>
  *     <li>Patterns ({@code xs:pattern}) are translated into regular expressions of ECMAScript by {@link XsdRegex},
- *     with its limits; a pattern it can't translate isn't checked. Patterns of lists and unions aren't checked, and
- *     neither are patterns of types with an enumeration: it lists only the values which are valid for the type.</li>
+ *     with its limits; a pattern it can't translate isn't checked. Patterns of lists aren't checked, and neither
+ *     are patterns of types with an enumeration: it lists only the values which are valid for the type.</li>
+ *     <li>A union whose values are strings, like {@code xml:lang}, is checked by one pattern with an alternative for
+ *     each member: its pattern or the values of its enumeration. If a member has neither, has a length facet, is a
+ *     list or has values of another JSON type (numbers or booleans written as strings), the union takes any string
+ *     (checked only by a pattern of the union itself). A union with a pattern of its own whose members don't all
+ *     collapse whitespace takes any string too: Xerces checks the content of an element with collapsed whitespace,
+ *     xml2json keeps it. A union whose values are numbers is checked by the ranges and enumerations of its
+ *     members.</li>
+ *     <li>The values of an enumeration of strings are only checked if XML Schema compares them as text, like
+ *     {@code xs:token}, not e.g. {@code xs:hexBinary} ({@code 0a} equals {@code 0A}), {@code xs:date} or
+ *     {@code xs:QName}: then any string is valid.</li>
+ *     <li>A type whose values are numbers, or strings where there is no JSON number ({@code INF} of {@code xs:float}
+ *     and {@code xs:double}, {@code true} of a member {@code xs:boolean}), has the type {@code ["number", "string"]}
+ *     instead of alternatives ({@code anyOf}), which forms render as a choice. Ajv in strict mode needs the option
+ *     {@code allowUnionTypes} for it.</li>
  *     <li>xml2json writes values with their whitespace normalized by the {@code xs:whiteSpace} facet of their type,
  *     so enumerations, length facets and patterns check the value XML Schema checks. JSON which isn't written by
  *     xml2json can have values which aren't normalized: patterns of types which collapse whitespace allow whitespace
@@ -102,6 +121,10 @@ public final class JsonSchemaGenerator {
 
     // the length of these types isn't counted in characters
     private static final Set<String> BINARY_TYPES = Set.of("hexBinary", "base64Binary");
+
+    // the built-in types whose values XML Schema compares as text, after normalizing whitespace
+    private static final Set<String> TEXT_TYPES = Set.of("string", "normalizedString", "token", "language", "Name",
+        "NCName", "NMTOKEN", "ID", "IDREF", "ENTITY", "anyURI");
 
     // the order of the keywords of an object schema
     private static final List<String> KEYWORD_ORDER = List.of("type", "properties", "patternProperties", "required",
@@ -610,14 +633,16 @@ public final class JsonSchemaGenerator {
             if (JsonPrimitive.isList(type)) {
                 return listSchema(type, primitive);
             }
-            ObjectNode schema = primitiveSchema(type, primitive);
-            if (type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION) {
-                // the value of a union is converted with the primitive of its widest member: a value which doesn't
-                // fit stays a string
-                return primitive == JsonPrimitive.STRING ? schema : anyOf(List.of(schema, typeSchema("string")));
+            boolean union = type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION;
+            if (union && collapsedByOwnPattern(type)) {
+                return typeSchema("string");
             }
             List<String> enumeration = type.getEnumeration();
-            if (!enumeration.isEmpty()) {
+            // strings match the values of the enumeration only if they are compared as text; the enumeration of a
+            // union lists values of its members, which match the JSON values only if they are written as their own
+            // JSON type
+            if (!enumeration.isEmpty() && (primitive == JsonPrimitive.STRING ? comparedAsText(type)
+                : !union || writtenAsOwnType(type, primitive))) {
                 ArrayNode values = FACTORY.arrayNode();
                 validValues(type).forEach(value -> values.add(primitive.toJson(value)));
                 ObjectNode enumSchema = FACTORY.objectNode();
@@ -625,11 +650,13 @@ public final class JsonSchemaGenerator {
                 return enumSchema;
             }
             if (primitive == JsonPrimitive.NUMBER) {
-                putNumber(schema, "minimum", type.getFacet(Facet.MIN_INCLUSIVE));
-                putNumber(schema, "maximum", type.getFacet(Facet.MAX_INCLUSIVE));
-                putNumber(schema, "exclusiveMinimum", type.getFacet(Facet.MIN_EXCLUSIVE));
-                putNumber(schema, "exclusiveMaximum", type.getFacet(Facet.MAX_EXCLUSIVE));
-            } else if (primitive == JsonPrimitive.STRING && !BINARY_TYPES.contains(JsonPrimitive.builtInName(type))) {
+                return numberSchema(type);
+            }
+            if (union) {
+                return primitive == JsonPrimitive.STRING ? stringUnionSchema(type) : primitiveSchema(primitive);
+            }
+            ObjectNode schema = primitiveSchema(type, primitive);
+            if (primitive == JsonPrimitive.STRING && !BINARY_TYPES.contains(JsonPrimitive.builtInName(type))) {
                 String length = type.getFacet(Facet.LENGTH);
                 putInteger(schema, "minLength", length != null ? length : type.getFacet(Facet.MIN_LENGTH));
                 putInteger(schema, "maxLength", length != null ? length : type.getFacet(Facet.MAX_LENGTH));
@@ -638,28 +665,272 @@ public final class JsonSchemaGenerator {
             if (pattern != null) {
                 schema.put("pattern", pattern);
             }
-            if (JsonPrimitive.isFloatingPoint(type)) {
-                // INF, -INF and NaN have no JSON number
-                ObjectNode special = FACTORY.objectNode();
-                special.putArray("enum").add("INF").add("-INF").add("NaN");
-                return anyOf(List.of(schema, special));
-            }
             return schema;
         }
 
         /**
-         * The values of the enumeration of a type which are valid for the type: an inherited enumeration can have
-         * values which fail a pattern or a length facet the type adds.
+         * @return true if the values of the type, and of each member of a union, are written as the JSON type of the
+         * type, not as strings
+         */
+        private static boolean writtenAsOwnType(XsdSimpleTypeDefinition type, JsonPrimitive primitive) {
+            if (type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION) {
+                return type.getMemberTypes().stream().allMatch(member -> writtenAsOwnType(member, primitive));
+            }
+            return !JsonPrimitive.isList(type) && JsonPrimitive.of(type) == primitive;
+        }
+
+        /**
+         * @return true if XML Schema compares the values of the type, and of each member of a union, as text (after
+         * normalizing whitespace), like JSON Schema compares strings: not e.g. {@code xs:hexBinary}, whose
+         * {@code 0A} equals {@code 0a}, or {@code xs:date}, whose {@code 2020-01-01Z} equals
+         * {@code 2020-01-01+00:00}
+         */
+        private static boolean comparedAsText(XsdSimpleTypeDefinition type) {
+            if (type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION) {
+                return type.getMemberTypes().stream().allMatch(Generation::comparedAsText);
+            }
+            return !JsonPrimitive.isList(type) && TEXT_TYPES.contains(JsonPrimitive.builtInName(type));
+        }
+
+        /**
+         * Returns whether the value of a union is checked with collapsed whitespace, but written with its whitespace:
+         * Xerces collapses the content of an element whose type is a union with a pattern of its own before it checks
+         * the pattern and the members (not the value of an attribute), xml2json normalizes it by the member type it
+         * is valid for. Such a union whose members don't all collapse whitespace takes any string, otherwise valid
+         * content with whitespace like {@code <date>\n  createdate\n</date>} would be rejected.
+         *
+         * @return true if the union has a pattern of its own and a member which doesn't collapse whitespace
+         */
+        private static boolean collapsedByOwnPattern(XsdSimpleTypeDefinition union) {
+            return !union.getPatterns().isEmpty() && !collapses(union);
+        }
+
+        /**
+         * @return true if the type, and each member of a union, collapses whitespace
+         */
+        private static boolean collapses(XsdSimpleTypeDefinition type) {
+            if (type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION) {
+                return type.getMemberTypes().stream().allMatch(Generation::collapses);
+            }
+            return type.getWhiteSpace() == XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE;
+        }
+
+        /**
+         * The values of a type xml2json writes as numbers: an atomic type derived from {@code xs:decimal},
+         * {@code xs:float} or {@code xs:double}, or a union of them and {@code xs:boolean}. A value which has no JSON
+         * number stays a string: {@code INF}, {@code -INF} and {@code NaN} of a floating point type, {@code true} and
+         * {@code false} of a member {@code xs:boolean} (its {@code 0} and {@code 1} are numbers).
+         * <p>
+         * The strings are checked by a pattern, which applies only to strings, next to the keywords of the numbers,
+         * which apply only to numbers: forms render a schema with alternatives ({@code anyOf}) as a choice, if at all,
+         * so there are alternatives only for a union of several ranges of numbers.
+         * </p>
+         */
+        private ObjectNode numberSchema(XsdSimpleTypeDefinition type) {
+            List<ObjectNode> ranges = new ArrayList<>();
+            List<JsonNode> numbers = new ArrayList<>();
+            Set<String> strings = new LinkedHashSet<>();
+            collectNumberValues(type, ranges, numbers, strings);
+            // a range without bounds takes in the others of its kind
+            if (ranges.contains(typeSchema("number"))) {
+                ranges.retainAll(List.of(typeSchema("number")));
+                numbers.clear();
+            } else if (ranges.contains(typeSchema("integer"))) {
+                ranges.removeIf(range -> "integer".equals(range.get("type").asText())
+                    && !range.equals(typeSchema("integer")));
+            }
+            List<ObjectNode> distinctRanges = ranges.stream().distinct().toList();
+            numbers.removeIf(number -> distinctRanges.stream().anyMatch(range -> inRange(range, number)));
+            if (distinctRanges.isEmpty()) {
+                ObjectNode enumSchema = FACTORY.objectNode();
+                ArrayNode values = enumSchema.putArray("enum");
+                values.addAll(numbers);
+                strings.forEach(values::add);
+                return enumSchema;
+            }
+            String stringPattern = strings.isEmpty() ? null
+                : "^" + XsdRegex.withSurroundingWhitespace(quoted(List.copyOf(strings))) + "$";
+            if (distinctRanges.size() == 1 && numbers.isEmpty()) {
+                ObjectNode range = distinctRanges.getFirst();
+                if (stringPattern == null) {
+                    return range.deepCopy();
+                }
+                ObjectNode schema = FACTORY.objectNode();
+                schema.putArray("type").add(range.get("type").asText()).add("string");
+                range.properties().stream().filter(entry -> !"type".equals(entry.getKey()))
+                    .forEach(entry -> schema.set(entry.getKey(), entry.getValue()));
+                schema.put("pattern", stringPattern);
+                return schema;
+            }
+            List<ObjectNode> alternatives = new ArrayList<>(distinctRanges);
+            if (!numbers.isEmpty()) {
+                ObjectNode enumSchema = FACTORY.objectNode();
+                enumSchema.putArray("enum").addAll(numbers);
+                alternatives.add(enumSchema);
+            }
+            // the type next to the alternatives is for forms, which pick a control by it
+            ObjectNode schema = typeSchema("number");
+            if (stringPattern != null) {
+                schema.putArray("type").add("number").add("string");
+                alternatives.add(typeSchema("string").put("pattern", stringPattern));
+            }
+            schema.putArray("anyOf").addAll(alternatives);
+            return schema;
+        }
+
+        private static boolean inRange(ObjectNode range, JsonNode number) {
+            BigDecimal value = number.decimalValue();
+            if ("integer".equals(range.get("type").asText()) && value.stripTrailingZeros().scale() > 0) {
+                return false;
+            }
+            return bound(range, "minimum", value, comparison -> comparison <= 0)
+                && bound(range, "maximum", value, comparison -> comparison >= 0)
+                && bound(range, "exclusiveMinimum", value, comparison -> comparison < 0)
+                && bound(range, "exclusiveMaximum", value, comparison -> comparison > 0);
+        }
+
+        /**
+         * @return true if the range has no such bound or the comparison of the bound to the value meets it
+         */
+        private static boolean bound(ObjectNode range, String keyword, BigDecimal value, IntPredicate met) {
+            JsonNode bound = range.get(keyword);
+            return bound == null || met.test(bound.decimalValue().compareTo(value));
+        }
+
+        /**
+         * Collects the values of a type whose values are written as numbers: ranges of numbers ({@code integer} or
+         * {@code number} with their bounds), single numbers of enumerations and of {@code xs:boolean}, and strings.
+         */
+        private static void collectNumberValues(XsdSimpleTypeDefinition type, List<ObjectNode> ranges,
+            List<JsonNode> numbers, Set<String> strings) {
+            Consumer<JsonNode> value = json -> {
+                if (!json.isNumber()) {
+                    strings.add(json.asText());
+                } else if (numbers.stream().noneMatch(number -> number.decimalValue().compareTo(json.decimalValue())
+                    == 0)) {
+                    numbers.add(json);
+                }
+            };
+            if (type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION) {
+                if (!type.getEnumeration().isEmpty() && writtenAsOwnType(type, JsonPrimitive.NUMBER)) {
+                    validValues(type).forEach(valid -> value.accept(JsonPrimitive.NUMBER.toJson(valid)));
+                } else {
+                    type.getMemberTypes().forEach(member -> collectNumberValues(member, ranges, numbers, strings));
+                }
+                return;
+            }
+            if (JsonPrimitive.of(type) == JsonPrimitive.BOOLEAN) {
+                // the lexical forms of xs:boolean which are valid for the type, e.g. not 0 and 1 for a pattern
+                // true|false
+                Stream.of("0", "1", "true", "false").filter(type::isValid)
+                    .forEach(valid -> value.accept(JsonPrimitive.NUMBER.toJson(valid)));
+                return;
+            }
+            if (!type.getEnumeration().isEmpty()) {
+                validValues(type).forEach(valid -> value.accept(JsonPrimitive.NUMBER.toJson(valid)));
+                return;
+            }
+            ObjectNode range = primitiveSchema(type, JsonPrimitive.NUMBER);
+            putNumber(range, "minimum", type.getFacet(Facet.MIN_INCLUSIVE));
+            putNumber(range, "maximum", type.getFacet(Facet.MAX_INCLUSIVE));
+            putNumber(range, "exclusiveMinimum", type.getFacet(Facet.MIN_EXCLUSIVE));
+            putNumber(range, "exclusiveMaximum", type.getFacet(Facet.MAX_EXCLUSIVE));
+            ranges.add(range);
+            if (JsonPrimitive.isFloatingPoint(type)) {
+                // INF, -INF and NaN have no JSON number
+                strings.addAll(List.of("INF", "-INF", "NaN"));
+            }
+        }
+
+        /**
+         * A union whose values are strings: a pattern with an alternative for each member (see
+         * {@link #stringAlternative(XsdSimpleTypeDefinition)}), so a form checks it like any other string.
+         */
+        private static ObjectNode stringUnionSchema(XsdSimpleTypeDefinition type) {
+            ObjectNode schema = typeSchema("string");
+            stringAlternative(type).ifPresent(alternative -> schema.put("pattern", "^" + alternative + "$"));
+            return schema;
+        }
+
+        /**
+         * A regular expression of ECMAScript, not anchored, which matches the values of a type whose values are
+         * written as strings, as a member of a union: its pattern, the values of its enumeration, or the alternatives
+         * of its own members. A type whose values can't be checked so leaves the union without a pattern (it takes
+         * any string), except for a pattern of the union itself: a list, a type whose values are numbers or booleans
+         * of their own, a type without pattern or enumeration (e.g. {@code xs:string}, {@code xs:date}), with a
+         * pattern which can't be translated or with a length facet, a type with an enumeration whose values aren't
+         * compared as text (e.g. {@code xs:hexBinary}), a union with a pattern of its own whose members don't all
+         * collapse whitespace (see {@link #collapsedByOwnPattern(XsdSimpleTypeDefinition)}).
+         *
+         * @return the regular expression, or empty if it would match any string
+         */
+        private static Optional<String> stringAlternative(XsdSimpleTypeDefinition type) {
+            if (JsonPrimitive.isList(type) || JsonPrimitive.of(type) != JsonPrimitive.STRING) {
+                return Optional.empty();
+            }
+            if (type.getVariety() == XsdSimpleTypeDefinition.Variety.UNION) {
+                if (collapsedByOwnPattern(type)) {
+                    return Optional.empty();
+                }
+                if (!type.getEnumeration().isEmpty() && comparedAsText(type)) {
+                    return Optional.of(literals(validValues(type)));
+                }
+                Optional<String> own = XsdRegex.toEcmaScriptAlternative(type.getPatterns(), true);
+                List<String> alternatives = new ArrayList<>();
+                for (XsdSimpleTypeDefinition member : type.getMemberTypes()) {
+                    Optional<String> alternative = stringAlternative(member);
+                    if (alternative.isEmpty()) {
+                        return own;
+                    }
+                    alternatives.add(alternative.get());
+                }
+                String members = "(?:" + String.join("|", alternatives) + ")";
+                return Optional.of(own.map(pattern -> "(?=" + pattern + "$)").orElse("") + members);
+            }
+            if (!type.getEnumeration().isEmpty()) {
+                return comparedAsText(type) ? Optional.of(literals(validValues(type))) : Optional.empty();
+            }
+            if (BINARY_TYPES.contains(JsonPrimitive.builtInName(type)) || type.getFacet(Facet.LENGTH) != null
+                || type.getFacet(Facet.MIN_LENGTH) != null || type.getFacet(Facet.MAX_LENGTH) != null) {
+                return Optional.empty();
+            }
+            return patternAlternative(type);
+        }
+
+        /**
+         * @return a regular expression of ECMAScript, not anchored, which matches exactly the values; none for no
+         * values
+         */
+        private static String literals(List<String> values) {
+            if (values.isEmpty()) {
+                return "(?!)";
+            }
+            return "(?:" + quoted(values) + ")";
+        }
+
+        /**
+         * @return the alternatives of the values in a regular expression of ECMAScript, not grouped
+         */
+        private static String quoted(List<String> values) {
+            return String.join("|", values.stream().map(XsdRegex::quote).toList());
+        }
+
+        /**
+         * The values of the enumeration of a type which are valid for the type, with their whitespace normalized as
+         * xml2json writes them: an inherited enumeration can have values which fail a pattern or a length facet the
+         * type adds, and Xerces keeps the whitespace of the values of some enumerations, e.g. of a union with an
+         * {@code xs:anyURI} member ({@code a  b}). The value as written is checked: Xerces rejects the normalized one.
          */
         private static List<String> validValues(XsdSimpleTypeDefinition type) {
-            return type.getEnumeration().stream().filter(type::isValid).toList();
+            return type.getEnumeration().stream().filter(type::isValid).map(type::normalize).distinct().toList();
         }
 
         /**
          * The patterns of an atomic type whose values are strings, translated into one regular expression of
          * ECMAScript, see {@link XsdRegex}. Lists and unions get none: the pattern of a list is for the whole list,
-         * which is an array in JSON, and the value of a union can be another JSON type. A type which collapses
-         * whitespace allows whitespace around the value, as XML Schema does.
+         * which is an array in JSON, and a union is checked by the alternatives of its members, see
+         * {@link #stringUnionSchema(XsdSimpleTypeDefinition)}. A type which collapses whitespace allows whitespace
+         * around the value, as XML Schema does.
          *
          * @return the pattern, or null if the type has none or none could be translated
          */
@@ -668,13 +939,20 @@ public final class JsonSchemaGenerator {
                 || JsonPrimitive.of(type) != JsonPrimitive.STRING || !type.getEnumeration().isEmpty()) {
                 return null;
             }
+            return patternAlternative(type).map(alternative -> "^" + alternative + "$").orElse(null);
+        }
+
+        /**
+         * The patterns of a type, see {@link #pattern(XsdSimpleTypeDefinition)}, not anchored.
+         */
+        private static Optional<String> patternAlternative(XsdSimpleTypeDefinition type) {
             List<String> patterns = new ArrayList<>(type.getPatterns());
             if (patterns.contains(NCNAME_PATTERN)) {
                 // implied, and as long
                 patterns.remove(NAME_PATTERN);
             }
             boolean collapse = type.getWhiteSpace() == XsdSimpleTypeDefinition.WhiteSpace.COLLAPSE;
-            return patterns.isEmpty() ? null : XsdRegex.toEcmaScript(patterns, collapse).orElse(null);
+            return XsdRegex.toEcmaScriptAlternative(patterns, collapse);
         }
 
         /**

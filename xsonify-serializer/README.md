@@ -114,6 +114,9 @@ reference there (like the testers of JSON Forms) find its properties; the root i
 `anyOf` alternative per root element if there are several. The schema checks keys, single values and arrays, required keys, JSON types, enumerations, fixed values, ranges,
 lengths and patterns. Patterns (`xs:pattern`) are translated into regular expressions of ECMAScript (`XsdRegex` in
 xsonify-xsd), so validators like Ajv in the browser check them; a pattern which can't be translated is left out.
+A value which is a number, or a string where there is no JSON number (`INF` of `xs:double`, `true` of an `xs:boolean`
+member of a union of numbers), has `"type": ["number", "string"]` instead of alternatives (`anyOf`), which forms render
+as a choice: Ajv in strict mode needs the option `allowUnionTypes: true` for it.
 
 The JSON Schema describes the output of XML to JSON for valid documents, not everything JSON to XML accepts: JSON to
 XML is more lenient, e.g. it finds an element by its local name whether the key has a prefix or not. Some parts are
@@ -123,7 +126,13 @@ checked loosely or not at all:
   (`SINGLE_OR_ARRAY`), a value which is plain or an object (`SIMPLIFY_IF_POSSIBLE`), namespace declarations and the
   order key,
 - content of `xs:any` and attributes of `xs:anyAttribute`,
-- patterns of lists and unions; categories like `\p{L}` use the Unicode version of the validator, Xerces an older one,
+- patterns of lists; categories like `\p{L}` use the Unicode version of the validator, Xerces an older one,
+- unions whose values are strings are one pattern with an alternative per member (e.g. `xml:lang`: a language or
+  `""`); if a member has no pattern or enumeration (like `xs:string` or `xs:date`), a length facet, or values of
+  another JSON type, the union takes any string. So does a union with a pattern of its own whose members don't all
+  collapse whitespace: Xerces checks the content of an element with collapsed whitespace, XML to JSON keeps it,
+- enumerations of strings XML Schema doesn't compare as text, like `xs:hexBinary` (`0a` equals `0A`), `xs:date` or
+  `xs:QName`: any string is valid,
 - whitespace in JSON not written by XML to JSON: XML to JSON normalizes values by their `xs:whiteSpace` facet (see
   [Data Types](#data-types)), so a value like `" de "` only occurs in hand-written JSON. Patterns of types which
   collapse whitespace allow it around the value, as XML Schema does; enumerations and lengths don't,

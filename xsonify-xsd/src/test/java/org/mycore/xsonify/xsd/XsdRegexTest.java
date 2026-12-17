@@ -148,6 +148,29 @@ public class XsdRegexTest {
             .matcher(" de").matches());
     }
 
+    /**
+     * Alternatives of a larger regular expression, each with its own whitespace, like the members of a union.
+     */
+    @Test
+    public void alternatives() {
+        String language = XsdRegex.toEcmaScriptAlternative(List.of("[a-z]{2}", "d."), true).orElseThrow();
+        String code = XsdRegex.quote("a.b*(c)|");
+        assertEquals("a\\.b\\*\\(c\\)\\|", code);
+        Pattern pattern = Pattern.compile("^(?:" + language + "|" + code + "|" + XsdRegex.quote("") + ")$");
+        assertTrue(pattern.matcher(" de ").matches());
+        assertTrue(pattern.matcher("a.b*(c)|").matches());
+        assertTrue(pattern.matcher("").matches());
+        // the lookahead of the first alternative looks up to the end of the value
+        assertFalse(pattern.matcher("en").matches());
+        assertFalse(pattern.matcher(" a.b*(c)|").matches());
+        assertFalse(pattern.matcher(" ").matches());
+        assertFalse(pattern.matcher("axb*(c)|").matches());
+        assertEquals("\\u0020\\u000A", XsdRegex.quote(" \n"));
+        Pattern literals = Pattern.compile("^" + XsdRegex.withSurroundingWhitespace("INF|NaN") + "$");
+        assertTrue(literals.matcher(" INF\n").matches());
+        assertFalse(literals.matcher("INFNaN").matches());
+    }
+
     @Test
     public void untranslatable() {
         for (String xsdRegex : UNTRANSLATABLE) {
