@@ -48,17 +48,36 @@ public class XsdValidatorTest {
     public void invalidAttributeValue() throws Exception {
         Document document = parse(VALID.replace("lang=\"de\"", "lang=\"toolonglanguage\""));
         List<XsdValidationError> errors = validator.validate(document);
-        // the facet, then the attribute: both belong to the attribute
-        assertEquals(List.of("cvc-pattern-valid", "cvc-attribute.3"), codes(errors));
+        // the facet; cvc-attribute.3, which follows it without the reason, is left out
+        assertEquals(List.of("cvc-pattern-valid"), codes(errors));
         Element title = child(document.getRootElement(), "title");
-        for (XsdValidationError error : errors) {
-            assertEquals(Target.ATTRIBUTE, error.target());
-            assertEquals(title, error.element());
-            assertEquals(title.getAttribute("lang"), error.attribute());
-        }
-        assertEquals(List.of("title", "lang", "toolonglanguage", "language"), errors.get(1).arguments());
-        assertTrue(errors.get(1).message().startsWith("cvc-attribute.3: The value 'toolonglanguage' of attribute"),
-            errors.get(1).message());
+        XsdValidationError error = errors.getFirst();
+        assertEquals(Target.ATTRIBUTE, error.target());
+        assertEquals(title, error.element());
+        assertEquals(title.getAttribute("lang"), error.attribute());
+        assertEquals("toolonglanguage", error.arguments().getFirst());
+        assertEquals("language", error.arguments().getLast());
+        assertTrue(error.message().startsWith("cvc-pattern-valid: Value 'toolonglanguage'"), error.message());
+    }
+
+    @Test
+    public void invalidUnionValue() throws Exception {
+        // like xml:lang="de de"
+        Document document = parse(VALID.replace("version=\"1\"", "version=\"1\" language=\"de de\""));
+        List<XsdValidationError> errors = validator.validate(document);
+        assertEquals(List.of("cvc-datatype-valid.1.2.3"), codes(errors));
+        assertEquals(document.getRootElement().getAttribute("language"), errors.getFirst().attribute());
+    }
+
+    @Test
+    public void followUpWithoutValueError() throws Exception {
+        // a child in simple content: cvc-complex-type.2.2 isn't preceded by an error of the value, so it is kept;
+        // the value (the empty text after the child) fails the pattern, the cvc-complex-type.2.2 after it is left out
+        Document document = parse(VALID.replace(">ttt<", ">ttt<required/><"));
+        List<XsdValidationError> errors = validator.validate(document);
+        assertEquals(List.of("cvc-complex-type.2.2", "cvc-pattern-valid"), codes(errors));
+        assertEquals(List.of("title"), errors.getFirst().arguments());
+        assertEquals(List.of("", "[a-z]{3}", "code"), errors.getLast().arguments());
     }
 
     @Test
@@ -97,12 +116,11 @@ public class XsdValidatorTest {
         Document document = parse(VALID.replace("<code>def</code>", "<code>ABCD</code>")
             .replace("<count>3</count>", "<count>three</count>"));
         List<XsdValidationError> errors = validator.validate(document);
-        assertEquals(List.of("cvc-pattern-valid", "cvc-type.3.1.3", "cvc-datatype-valid.1.2.1", "cvc-type.3.1.3"),
-            codes(errors));
+        // one error for each value: cvc-type.3.1.3 follows without the reason
+        assertEquals(List.of("cvc-pattern-valid", "cvc-datatype-valid.1.2.1"), codes(errors));
         Element root = document.getRootElement();
         assertEquals(root.getChildren().get(1), errors.get(0).element());
-        assertEquals(root.getChildren().get(1), errors.get(1).element());
-        assertEquals(child(root, "count"), errors.get(2).element());
+        assertEquals(child(root, "count"), errors.get(1).element());
         errors.forEach(error -> assertEquals(Target.TEXT, error.target()));
     }
 
@@ -126,7 +144,7 @@ public class XsdValidatorTest {
         // the text of an element with attributes: Xerces names the element, not the text
         Document document = parse(VALID.replace(">ttt<", ">TTTT<"));
         List<XsdValidationError> errors = validator.validate(document);
-        assertEquals(List.of("cvc-pattern-valid", "cvc-complex-type.2.2"), codes(errors));
+        assertEquals(List.of("cvc-pattern-valid"), codes(errors));
         errors.forEach(error -> assertEquals(Target.TEXT, error.target()));
     }
 
@@ -138,10 +156,10 @@ public class XsdValidatorTest {
         Element title = child(document.getRootElement(), "title");
         Attribute xsiType = title.getAttribute("type", XSI_NAMESPACE);
         List<XsdValidationError> errors = validator.validate(document);
-        assertEquals(List.of("cvc-datatype-valid.1.2.1", "cvc-elt.4.1", "cvc-pattern-valid", "cvc-attribute.3",
-            "cvc-datatype-valid.1.2.1", "cvc-attribute.3"), codes(errors));
-        assertEquals(List.of(xsiType, xsiType, title.getAttribute("lang"), title.getAttribute("lang"), xsiType,
-            xsiType), errors.stream().map(XsdValidationError::attribute).toList());
+        // Xerces checks xsi:type twice: its error is reported once
+        assertEquals(List.of("cvc-datatype-valid.1.2.1", "cvc-pattern-valid"), codes(errors));
+        assertEquals(List.of(xsiType, title.getAttribute("lang")),
+            errors.stream().map(XsdValidationError::attribute).toList());
 
         assertXsiAttribute("<simple xsi:type=\"unknown\" " + XSI + ">abc</simple>", "type", "cvc-elt.4.2");
         assertXsiAttribute("<simple xsi:type=\"foo:bar\" " + XSI + ">abc</simple>", "type", "UndeclaredPrefix");
@@ -156,9 +174,22 @@ public class XsdValidatorTest {
         Document document = parse(VALID.replace("version=\"1\"", "version=\"true\" xsi:nil=\"true\" " + XSI));
         Element root = document.getRootElement();
         List<XsdValidationError> errors = validator.validate(document);
-        assertEquals(List.of("cvc-elt.3.1", "cvc-datatype-valid.1.2.1", "cvc-attribute.3"), codes(errors));
-        assertEquals(List.of(root.getAttribute("nil", XSI_NAMESPACE), root.getAttribute("version"),
-            root.getAttribute("version")), errors.stream().map(XsdValidationError::attribute).toList());
+        assertEquals(List.of("cvc-elt.3.1", "cvc-datatype-valid.1.2.1"), codes(errors));
+        assertEquals(List.of(root.getAttribute("nil", XSI_NAMESPACE), root.getAttribute("version")),
+            errors.stream().map(XsdValidationError::attribute).toList());
+    }
+
+    @Test
+    public void undeclaredEntity() throws Exception {
+        Document document = parse(VALID.replace("<required/>",
+            "<required/><entity entity=\"foo\">foo</entity>"));
+        Element entity = child(document.getRootElement(), "entity");
+        List<XsdValidationError> errors = validator.validate(document);
+        // of the attribute and of the text, each once
+        assertEquals(List.of("UndeclaredEntity", "UndeclaredEntity"), codes(errors));
+        assertEquals(entity.getAttribute("entity"), errors.getFirst().attribute());
+        assertEquals(Target.TEXT, errors.getLast().target());
+        assertEquals(entity, errors.getLast().element());
     }
 
     @Test
@@ -167,13 +198,10 @@ public class XsdValidatorTest {
             "<required/><qname qname=\"foo:bar\">foo:bar</qname>"));
         Element qname = child(document.getRootElement(), "qname");
         List<XsdValidationError> errors = validator.validate(document);
-        assertEquals(List.of("UndeclaredPrefix", "cvc-attribute.3", "UndeclaredPrefix", "cvc-complex-type.2.2"),
-            codes(errors));
+        assertEquals(List.of("UndeclaredPrefix", "UndeclaredPrefix"), codes(errors));
         assertEquals(List.of("foo:bar", "foo"), errors.getFirst().arguments());
         assertEquals(qname.getAttribute("qname"), errors.get(0).attribute());
-        assertEquals(qname.getAttribute("qname"), errors.get(1).attribute());
-        assertEquals(Target.TEXT, errors.get(2).target());
-        assertEquals(Target.TEXT, errors.get(3).target());
+        assertEquals(Target.TEXT, errors.get(1).target());
     }
 
     private static void assertXsiAttribute(String element, String xsiName, String code) throws Exception {
@@ -195,13 +223,13 @@ public class XsdValidatorTest {
     public void duplicateId() throws Exception {
         Document attributes = parse(VALID.replace("<required/>", "<required/><item id=\"a\"/><item id=\"a\"/>"));
         List<XsdValidationError> errors = validator.validate(attributes);
-        assertEquals(List.of("cvc-id.2", "cvc-attribute.3"), codes(errors));
+        assertEquals(List.of("cvc-id.2"), codes(errors));
         Attribute second = attributes.getRootElement().getChildren("item", NS).get(1).getAttribute("id");
         errors.forEach(error -> assertEquals(second, error.attribute()));
 
         Document texts = parse(VALID.replace("<required/>", "<required/><id>a</id><id>a</id>"));
         errors = validator.validate(texts);
-        assertEquals(List.of("cvc-id.2", "cvc-type.3.1.3"), codes(errors));
+        assertEquals(List.of("cvc-id.2"), codes(errors));
         Element secondText = texts.getRootElement().getChildren("id", NS).get(1);
         errors.forEach(error -> assertEquals(secondText, error.element()));
         errors.forEach(error -> assertEquals(Target.TEXT, error.target()));

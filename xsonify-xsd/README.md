@@ -60,7 +60,11 @@ from `xsi:schemaLocation`). Each error (`XsdValidationError`) has the code of Xe
 arguments of its message, the English message, and the node it belongs to: the element, its text, or one of its
 attributes. A JSON client can show the error at the field the node came from, see
 `Json2XmlSerializer.serializeWithSources` in xsonify-serializer. A missing child belongs to its parent, an `xs:IDREF`
-without its `xs:ID` to the root element (Xerces checks the references at the end of the document).
+without its `xs:ID` to the root element (Xerces checks the references at the end of the document). An invalid value
+gives one error, with the reason (e.g. the pattern it fails); the error Xerces adds after it (`cvc-attribute.3`,
+`cvc-type.3.1.3`, `cvc-complex-type.2.2`) is left out. That one names the attribute or element, the whole value and the
+declared type, where the reason can have only the invalid item of a list and the built-in type it failed (`integer`
+for an `xs:int`): a client building its own messages takes the value from the node and the type from the schema.
 
 ```java
 XsdValidator validator = new XsdValidator(xsd); // can be shared between threads

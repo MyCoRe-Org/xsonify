@@ -11,6 +11,17 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <!-- like xml:lang: a language or empty -->
+  <xs:simpleType name="languageOrEmpty">
+    <xs:union memberTypes="xs:language">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value=""/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+
   <xs:element name="root">
     <xs:complexType>
       <xs:sequence>
@@ -38,6 +49,15 @@
           </xs:complexType>
         </xs:element>
         <xs:element name="id" type="xs:ID" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="entity" minOccurs="0">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:ENTITY">
+                <xs:attribute name="entity" type="xs:ENTITY"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="qname" minOccurs="0">
           <xs:complexType>
             <xs:simpleContent>
@@ -50,6 +70,7 @@
       </xs:sequence>
       <xs:attribute name="version" type="xs:int" use="required"/>
       <xs:attribute name="kind" fixed="test"/>
+      <xs:attribute name="language" type="languageOrEmpty"/>
       <xs:attribute ref="xlink:href"/>
     </xs:complexType>
   </xs:element>

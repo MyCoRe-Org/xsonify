@@ -2,6 +2,7 @@ package org.mycore.xsonify.xsd;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,9 +42,14 @@ import org.xml.sax.helpers.AttributesImpl;
  * in a document is ignored, nothing is loaded while validating.
  * </p>
  * <p>
- * Xerces reports an invalid attribute value with two errors: the failed facet (e.g. {@code cvc-pattern-valid}) without
- * the name of the attribute, then {@code cvc-attribute.3} with it. Both belong to the attribute. An invalid element
- * text is reported in the same way, with {@code cvc-type.3.1.3}. Warnings aren't reported.
+ * An invalid value gives one error, with the reason: the failed facet or datatype (e.g. {@code cvc-pattern-valid} with
+ * the pattern), a duplicate ID, an undeclared prefix or an undeclared entity. Xerces follows it with a second error
+ * which names the attribute or element but not the reason ({@code cvc-attribute.3}, {@code cvc-elt.4.1} of
+ * {@code xsi:type}, and for a text {@code cvc-type.3.1.3} or {@code cvc-complex-type.2.2}); it is left out. Its
+ * arguments can have more than those of the remaining error: the whole value, where the reason has only the invalid
+ * item of a list, and the declared type, where the reason names the built-in type it failed (e.g. {@code integer} for
+ * an {@code xs:int}). A client finds the value at the node of the error, and the declared type in the {@link Xsd}.
+ * Such an error is only reported if no error of the value precedes it. Warnings aren't reported.
  * </p>
  * <p>
  * An {@code xs:IDREF} without its {@code xs:ID} ({@code cvc-id.1}) belongs to the root element: Xerces checks the
@@ -72,16 +78,22 @@ public final class XsdValidator {
     private static final Map<String, String> XSI_CODES = Map.of("cvc-elt.4.1", "type", "cvc-elt.4.2", "type",
         "cvc-elt.4.3", "type", "cvc-elt.3.1", "nil", "cvc-elt.3.2.1", "nil", "cvc-elt.3.2.2", "nil");
 
-    // the errors of a value which don't name what has the value: a facet, the datatype, a duplicate ID, or an
-    // undeclared prefix of a QName; the value is their first argument
+    // the errors of a value which don't name what has the value: a facet, the datatype, a duplicate ID, an undeclared
+    // prefix of a QName, or an undeclared entity of an xs:ENTITY; the value is their first argument
     private static final Pattern VALUE_CODE = Pattern.compile("cvc-(datatype-valid\\..*|(pattern|enumeration"
         + "|length|minLength|maxLength|minInclusive|maxInclusive|minExclusive|maxExclusive|totalDigits"
-        + "|fractionDigits)-valid|id\\.2)|UndeclaredPrefix");
+        + "|fractionDigits)-valid|id\\.2)|Undeclared(Prefix|Entity)");
 
     // the errors of the text of an element, besides VALUE_CODE: the text is invalid (cvc-complex-type.2.2: of simple
     // content), not the fixed value, or not allowed in element-only content
     private static final Set<String> TEXT_CODES = Set.of("cvc-type.3.1.3", "cvc-complex-type.2.2",
         "cvc-elt.5.2.2.1", "cvc-elt.5.2.2.2.1", "cvc-elt.5.2.2.2.2", "cvc-complex-type.2.3");
+
+    // the errors which follow an error of an attribute value: they name the attribute, but not the reason
+    private static final Set<String> ATTRIBUTE_FOLLOW_UP_CODES = Set.of("cvc-attribute.3", "cvc-elt.4.1");
+
+    // the errors which follow an error of the text: they name the element, but not the reason
+    private static final Set<String> TEXT_FOLLOW_UP_CODES = Set.of("cvc-type.3.1.3", "cvc-complex-type.2.2");
 
     // content where the type allows none: of the text if the element has no children, else of the element
     private static final String EMPTY_CONTENT_CODE = "cvc-complex-type.2.1";
@@ -206,9 +218,17 @@ public final class XsdValidator {
                 }
             }
             handler.endElement(element.getNamespaceURI(), element.getName(), element.getQualifiedName());
+            boolean afterValue = false;
             for (RawError error : reported) {
+                boolean value = VALUE_CODE.matcher(error.code()).matches();
+                if (afterValue && TEXT_FOLLOW_UP_CODES.contains(error.code())) {
+                    // the error of the text value precedes it
+                    afterValue = false;
+                    continue;
+                }
+                afterValue = value;
                 Attribute xsiAttribute = XSI_CODES.containsKey(error.code()) ? xsiAttribute(element, error) : null;
-                boolean text = TEXT_CODES.contains(error.code()) || VALUE_CODE.matcher(error.code()).matches()
+                boolean text = TEXT_CODES.contains(error.code()) || value
                     || EMPTY_CONTENT_CODE.equals(error.code()) && element.getChildren().isEmpty();
                 add(error, element, xsiAttribute,
                     xsiAttribute != null ? Target.ATTRIBUTE : text ? Target.TEXT : Target.ELEMENT);
@@ -223,10 +243,12 @@ public final class XsdValidator {
          * The errors of the start of an element: of its attributes, or of the element, e.g. it isn't allowed there or
          * misses a required attribute. An error of a value belongs to the attribute the next error names: Xerces
          * checks xsi:type first ({@code cvc-elt.4.1} follows an invalid value), then each attribute
-         * ({@code cvc-attribute.3}).
+         * ({@code cvc-attribute.3}). That error is left out if the error of the value is the attribute's. Xerces
+         * checks an invalid xsi:type twice, the same error is reported once.
          */
         private void startErrors(Element element) {
             List<RawError> values = new ArrayList<>();
+            Set<XsdValidationError> added = new HashSet<>();
             for (RawError error : reported) {
                 if (VALUE_CODE.matcher(error.code()).matches()) {
                     values.add(error);
@@ -238,17 +260,30 @@ public final class XsdValidator {
                 } else if (XSI_CODES.containsKey(error.code())) {
                     attribute = xsiAttribute(element, error);
                 }
+                boolean valueOfAttribute = false;
                 for (RawError value : values) {
                     // the value of the attribute; else of another one, which Xerces reports without a name
                     boolean named = ATTRIBUTE_CODES.contains(error.code()) || hasValue(attribute, value);
-                    add(value, element, named ? attribute : null,
+                    addOnce(added, value, element, named ? attribute : null,
                         named && attribute != null ? Target.ATTRIBUTE : Target.ELEMENT);
+                    valueOfAttribute = named && attribute != null;
                 }
                 values.clear();
-                add(error, element, attribute, attribute != null ? Target.ATTRIBUTE : Target.ELEMENT);
+                if (!(valueOfAttribute && ATTRIBUTE_FOLLOW_UP_CODES.contains(error.code()))) {
+                    addOnce(added, error, element, attribute, attribute != null ? Target.ATTRIBUTE : Target.ELEMENT);
+                }
             }
-            values.forEach(value -> add(value, element, null, Target.ELEMENT));
+            values.forEach(value -> addOnce(added, value, element, null, Target.ELEMENT));
             reported.clear();
+        }
+
+        private void addOnce(Set<XsdValidationError> added, RawError error, Element element, Attribute attribute,
+            Target target) {
+            XsdValidationError validationError = new XsdValidationError(error.code(), error.arguments(),
+                error.message(), element, attribute, target);
+            if (added.add(validationError)) {
+                errors.add(validationError);
+            }
         }
 
         private static boolean hasValue(Attribute attribute, RawError valueError) {

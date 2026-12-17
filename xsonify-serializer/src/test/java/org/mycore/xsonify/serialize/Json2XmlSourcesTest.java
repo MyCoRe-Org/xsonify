@@ -96,8 +96,8 @@ public class Json2XmlSourcesTest {
             {"code": ["abc", "ABCD"], "title": {"$": "T", "@lang": "toolonglanguage"}, "count": "three"}""");
         List<XsdValidationError> errors = new XsdValidator(xsd).validate(result.document());
         List<String> pointers = errors.stream().map(result::pointerOf).toList();
-        // pattern and type of the code, of the language, of the count; the missing required element at the root
-        assertEquals(List.of("/code/1", "/code/1", "/title/@lang", "/title/@lang", "/count", "/count", ""), pointers,
+        // one error for each invalid value: the code, the language, the count; the missing required element at the root
+        assertEquals(List.of("/code/1", "/title/@lang", "/count", ""), pointers,
             errors::toString);
     }
 
@@ -125,7 +125,7 @@ public class Json2XmlSourcesTest {
         Json2XmlResult result = serialize(new SerializerSettings(), """
             {"code": [["abc"], ["ABCD"]], "required": "r"}""");
         List<XsdValidationError> errors = new XsdValidator(xsd).validate(result.document());
-        assertEquals(List.of("/code/1/0", "/code/1/0"), errors.stream().map(result::pointerOf).toList(),
+        assertEquals(List.of("/code/1/0"), errors.stream().map(result::pointerOf).toList(),
             errors::toString);
     }
 
@@ -136,7 +136,7 @@ public class Json2XmlSourcesTest {
             {"code": ["abc"], "note": {"$content": ["see ", {"$name": "b", "$content": ["ABCD"]}]},
              "required": "r"}""");
         List<XsdValidationError> errors = new XsdValidator(xsd).validate(result.document());
-        assertEquals(List.of("/note/$content/1/$content/0", "/note/$content/1/$content/0"),
+        assertEquals(List.of("/note/$content/1/$content/0"),
             errors.stream().map(result::pointerOf).toList(), errors::toString);
     }
 
