@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +42,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * types are referenced with {@code $ref}. The names of the definitions are derived from local names and numbered in
  * the order they are found; they can change when the XML schema changes, so they are not meant to be referenced from
  * outside the generated JSON Schema.
+ * <p>
+ * The root element is described inline at the root of the JSON Schema, not by a reference, so clients which don't
+ * resolve a reference there, like the testers of JSON Forms, find its properties. The root is always an object
+ * ({@code "type": "object"}); with several root elements it has one alternative ({@code anyOf}) for each.
+ * </p>
  * <p>
  * The JSON Schema describes the output of xml2json for valid documents, not everything
  * {@link Json2XmlSerializer} accepts. It is as strict as the schema allows, with these limits:
@@ -233,8 +237,6 @@ public final class JsonSchemaGenerator {
 
         private final Map<ObjectVariant, String> mixedDefs = new HashMap<>();
 
-        private final Map<XsdElementDeclaration, String> rootDefs = new IdentityHashMap<>();
-
         private final Map<XsdSimpleTypeDefinition, String> valueDefs = new HashMap<>();
 
         // definitions to fill: filling a definition can add others, so recursion ends at the first reference
@@ -245,7 +247,7 @@ public final class JsonSchemaGenerator {
             schema.put("$schema", SCHEMA_DIALECT);
             List<ObjectNode> rootSchemas = new ArrayList<>();
             for (JsonRoot root : roots) {
-                ObjectNode rootObject = annotateElement(ref(rootDef(root.declaration())), root.declaration());
+                ObjectNode rootObject = annotateElement(rootSchema(root.declaration()), root.declaration());
                 if (settings().omitRootElement()) {
                     rootSchemas.add(rootObject);
                 } else {
@@ -269,6 +271,8 @@ public final class JsonSchemaGenerator {
             if (rootSchemas.size() == 1) {
                 schema.setAll(rootSchemas.getFirst());
             } else {
+                // every alternative is an object: a client which reads the type of the root finds it
+                schema.put("type", "object");
                 schema.putArray("anyOf").addAll(rootSchemas);
             }
             if (!defs.isEmpty()) {
@@ -281,13 +285,6 @@ public final class JsonSchemaGenerator {
 
         private String objectDef(ObjectVariant variant) {
             return define(objectDefs, variant, variant::baseName, v -> objectSchema(v, false));
-        }
-
-        /**
-         * The root element is an object, which can have the schema location attributes.
-         */
-        private String rootDef(XsdElementDeclaration root) {
-            return define(rootDefs, root, root::getLocalName, r -> objectSchema(new ObjectVariant(r, model), true));
         }
 
         private String mixedDef(ObjectVariant variant) {
@@ -320,6 +317,14 @@ public final class JsonSchemaGenerator {
         }
 
         // ELEMENTS
+
+        /**
+         * The root element is an object, which can have the schema location attributes. Nothing else uses this schema,
+         * so it is inline.
+         */
+        private ObjectNode rootSchema(XsdElementDeclaration root) {
+            return objectSchema(new ObjectVariant(root, model), true);
+        }
 
         /**
          * The JSON object of an element.

@@ -2,6 +2,7 @@ package org.mycore.xsonify.serialize;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,21 +68,23 @@ public class JsonSchemaGeneratorTest {
     public void defaults() {
         ObjectNode schema = generate(new SerializerSettings());
         assertEquals(JsonSchemaGenerator.SCHEMA_DIALECT, schema.get("$schema").asText());
-        assertEquals("#/$defs/document", schema.get("$ref").asText());
-        JsonNode document = def(schema, "document");
-        assertEquals(List.of("author", "section"), strings(document.get("required")));
-        assertFalse(document.get("additionalProperties").asBoolean());
+        // the root element is inline, not a reference
+        assertFalse(schema.has("$ref"));
+        assertFalse(schema.get("$defs").has("document"));
+        assertEquals("object", schema.get("type").asText());
+        assertEquals(List.of("author", "section"), strings(schema.get("required")));
+        assertFalse(schema.get("additionalProperties").asBoolean());
         // the root can have the schema location
-        assertTrue(document.get("patternProperties").has("^(?!@xmlns)@[^:]+:noNamespaceSchemaLocation$"));
+        assertTrue(schema.get("patternProperties").has("^(?!@xmlns)@[^:]+:noNamespaceSchemaLocation$"));
 
-        JsonNode properties = document.get("properties");
+        JsonNode properties = schema.get("properties");
         assertEquals("array", properties.get("author").get("type").asText());
         assertEquals(1, properties.get("author").get("minItems").asInt());
         assertEquals("#/$defs/personType", properties.get("editor").get("$ref").asText());
         assertEquals("number", properties.get("@version").get("type").asText());
         // the prefix tells the elements apart, it is the one of the document
-        assertTrue(document.get("patternProperties").has("^(?!@xmlns|@)(?:[^:]+:)?sameName$"));
-        assertTrue(document.get("patternProperties").has("^(?!@xmlns)@[^:]+:sameAttribute$"));
+        assertTrue(schema.get("patternProperties").has("^(?!@xmlns|@)(?:[^:]+:)?sameName$"));
+        assertTrue(schema.get("patternProperties").has("^(?!@xmlns)@[^:]+:sameAttribute$"));
 
         JsonNode person = def(schema, "personType");
         assertEquals(List.of("@id", "@kind", "name"), strings(person.get("required")));
@@ -105,7 +108,7 @@ public class JsonSchemaGeneratorTest {
         assertEquals(3, def(schema, "code").get("minLength").asInt());
         assertEquals(3, def(schema, "code").get("maxLength").asInt());
 
-        JsonNode document = def(schema, "document");
+        JsonNode document = schema;
         // INF, -INF and NaN are strings
         JsonNode measure = document.get("properties").get("measure");
         assertEquals("number", measure.get("anyOf").get(0).get("type").asText());
@@ -145,10 +148,10 @@ public class JsonSchemaGeneratorTest {
         JsonNode measure = def(schema, "double-nillable");
         assertTrue(measure.get("patternProperties").has("^(?!@xmlns)@[^:]+:nil$"));
         assertEquals("#/$defs/double-nillable",
-            def(schema, "document").get("properties").get("measure").get("anyOf").get(0).get("$ref").asText());
+            schema.get("properties").get("measure").get("anyOf").get(0).get("$ref").asText());
         // weight has the same type, but isn't nillable
         assertNull(def(schema, "double").get("patternProperties"));
-        assertEquals("#/$defs/double", def(schema, "document").get("properties").get("weight").get("$ref").asText());
+        assertEquals("#/$defs/double", schema.get("properties").get("weight").get("$ref").asText());
         assertNull(def(schema, "personType").get("patternProperties"));
     }
 
@@ -187,16 +190,16 @@ public class JsonSchemaGeneratorTest {
     public void documentDependentSettings() {
         ObjectNode singleOrArray = generate(SerializerSettings.builder()
             .jsonStructure(JsonStructure.SINGLE_OR_ARRAY).build());
-        JsonNode author = def(singleOrArray, "document").get("properties").get("author");
+        JsonNode author = singleOrArray.get("properties").get("author");
         assertEquals("#/$defs/personType", author.get("anyOf").get(0).get("$ref").asText());
         assertEquals(2, author.get("anyOf").get(1).get("minItems").asInt());
         // not repeatable: always single
         assertEquals("#/$defs/personType",
-            def(singleOrArray, "document").get("properties").get("editor").get("$ref").asText());
+            singleOrArray.get("properties").get("editor").get("$ref").asText());
 
         ObjectNode simplify = generate(SerializerSettings.builder()
             .plainTextHandling(PlainTextHandling.SIMPLIFY_IF_POSSIBLE).build());
-        JsonNode editor = def(simplify, "document").get("properties").get("editor");
+        JsonNode editor = simplify.get("properties").get("editor");
         assertEquals("string", editor.get("anyOf").get(0).get("type").asText());
         assertEquals("#/$defs/personType", editor.get("anyOf").get(1).get("$ref").asText());
 
@@ -208,7 +211,39 @@ public class JsonSchemaGeneratorTest {
 
         ObjectNode wrapped = generate(SerializerSettings.builder().omitRootElement(false).build());
         assertEquals(List.of("document"), strings(wrapped.get("required")));
-        assertEquals("#/$defs/document", wrapped.get("properties").get("document").get("$ref").asText());
+        assertEquals("object", wrapped.get("type").asText());
+        assertEquals(List.of("author", "section"), strings(wrapped.at("/properties/document/required")));
+        assertFalse(wrapped.get("$defs").has("document"));
+    }
+
+    /**
+     * Every root element is an inline alternative, and the root is an object, whether the JSON has the root element
+     * or not.
+     */
+    @Test
+    public void severalRoots() throws Exception {
+        Xsd repeated = XsdUtil.getXsdFromResource("repeatedElementTest.xsd");
+        ObjectNode schema = new JsonSchemaGenerator(repeated).generate();
+        assertEquals("object", schema.get("type").asText());
+        assertFalse(schema.has("$ref"));
+        assertEquals(2, schema.get("anyOf").size());
+        schema.get("anyOf").forEach(root -> {
+            assertEquals("object", root.get("type").asText(), root.toPrettyString());
+            assertFalse(root.has("$ref"));
+        });
+        assertValid(schema, """
+            {"a": [1, 2], "b": "x", "$order": ["a", "b", "a"]}""");
+
+        ObjectNode wrapped = new JsonSchemaGenerator(repeated, SerializerSettings.builder()
+            .omitRootElement(false).build()).generate();
+        assertEquals("object", wrapped.get("type").asText());
+        assertEquals(2, wrapped.get("anyOf").size());
+        wrapped.get("anyOf").forEach(root -> assertFalse(root.get("properties").properties().iterator().next()
+            .getValue().has("$ref"), root.toPrettyString()));
+        assertValid(wrapped, """
+            {"root": {"a": [1, 2], "b": "x", "$order": ["a", "b", "a"]}}""");
+        assertInvalid(wrapped, """
+            {"other": {}}""");
     }
 
     /**
@@ -220,7 +255,7 @@ public class JsonSchemaGeneratorTest {
         Xsd repeated = XsdUtil.getXsdFromResource("repeatedElementTest.xsd");
         String ns = "https://test.com/repeated";
         ObjectNode schema = new JsonSchemaGenerator(repeated).generate(new XmlExpandedName("invalid", ns));
-        JsonNode a = def(schema, "invalid").get("properties").get("a");
+        JsonNode a = schema.get("properties").get("a");
         assertTrue(a.get("not").isEmpty(), a.toPrettyString());
         // a is required, so no object is valid: no document with this root can be serialized
         assertInvalid(schema, """
@@ -265,7 +300,7 @@ public class JsonSchemaGeneratorTest {
         // a list checks the pattern of its items
         assertEquals("#/$defs/orcid", def(schema, "orcids").get("items").get("$ref").asText());
         // built-in types with a pattern get a definition
-        JsonNode root = def(schema, "root").get("properties");
+        JsonNode root = schema.get("properties");
         assertEquals("#/$defs/ID", root.get("@id").get("$ref").asText());
         assertTrue(def(schema, "ID").has("pattern"));
         assertEquals("#/$defs/language", root.get("@lang").get("$ref").asText());
@@ -303,7 +338,7 @@ public class JsonSchemaGeneratorTest {
 
     private static JsonNode def(ObjectNode schema, String name) {
         JsonNode def = schema.get("$defs").get(name);
-        assertTrue(def != null, () -> "no definition " + name + " in " + schema.toPrettyString());
+        assertNotNull(def, () -> "no definition " + name + " in " + schema.toPrettyString());
         return def;
     }
 

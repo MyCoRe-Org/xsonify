@@ -109,7 +109,9 @@ ObjectNode modsSchema = generator.generate(new XmlExpandedName("mods", "http://w
 
 Types used more than once are defined under `$defs`, recursive types are referenced with `$ref`. The names of the
 definitions can change when the XML schema changes, so don't reference them from outside the generated schema. The
-schema checks keys, single values and arrays, required keys, JSON types, enumerations, fixed values, ranges,
+root element is described inline at the root of the schema, not by a `$ref`, so clients which don't resolve a
+reference there (like the testers of JSON Forms) find its properties; the root is always `"type": "object"`, with one
+`anyOf` alternative per root element if there are several. The schema checks keys, single values and arrays, required keys, JSON types, enumerations, fixed values, ranges,
 lengths and patterns. Patterns (`xs:pattern`) are translated into regular expressions of ECMAScript (`XsdRegex` in
 xsonify-xsd), so validators like Ajv in the browser check them; a pattern which can't be translated is left out.
 

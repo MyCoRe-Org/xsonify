@@ -228,12 +228,11 @@ public class JsonSchemaGeneratorIntegrationTest {
         assertFalse(generator.generate(root).toString().contains(JsonSchemaGenerator.XSD_KEYWORD));
 
         ObjectNode schema = generator.withXsdAnnotations(true).generate(root);
-        // the root, an element of a named type
+        // the root, an element of a named type, is inline
         assertEquals("mycoreobject", schema.at("/x-xsd/element").asText());
         assertEquals("MCRObject", schema.at("/x-xsd/type").asText());
-        JsonNode rootDef = schema.at(schema.get("$ref").asText().substring(1));
-        assertEquals("structure", rootDef.at("/properties/structure/x-xsd/element").asText());
-        assertEquals("MCRObjectStructure", rootDef.at("/properties/structure/x-xsd/type").asText());
+        assertEquals("structure", schema.at("/properties/structure/x-xsd/element").asText());
+        assertEquals("MCRObjectStructure", schema.at("/properties/structure/x-xsd/type").asText());
         // an element of an anonymous type
         assertTrue(schema.at("/$defs").properties().stream()
             .map(Map.Entry::getValue)
@@ -242,8 +241,8 @@ public class JsonSchemaGeneratorIntegrationTest {
             .anyMatch(property -> property.at("/x-xsd/element").isTextual()
                 && property.at("/x-xsd/type").isMissingNode()));
         // an attribute of a built-in type
-        assertEquals("ID", rootDef.at("/properties/@ID/x-xsd/attribute").asText());
-        assertEquals("{http://www.w3.org/2001/XMLSchema}string", rootDef.at("/properties/@ID/x-xsd/type").asText());
+        assertEquals("ID", schema.at("/properties/@ID/x-xsd/attribute").asText());
+        assertEquals("{http://www.w3.org/2001/XMLSchema}string", schema.at("/properties/@ID/x-xsd/type").asText());
         // a qualified attribute and its named type
         JsonNode child = schema.at("/$defs").properties().stream()
             .map(Map.Entry::getValue)

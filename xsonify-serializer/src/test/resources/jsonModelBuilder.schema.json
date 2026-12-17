@@ -1,69 +1,66 @@
 {
   "$schema" : "https://json-schema.org/draft/2020-12/schema",
-  "$ref" : "#/$defs/root",
-  "$defs" : {
-    "root" : {
-      "type" : "object",
-      "properties" : {
-        "$order" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          }
-        },
-        "type" : {
-          "type" : "array",
-          "items" : {
-            "$ref" : "#/$defs/type"
-          },
-          "minItems" : 1
-        },
-        "groupElement1" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          },
-          "minItems" : 1
-        },
-        "groupElement2" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          },
-          "minItems" : 1
-        },
-        "containerA" : {
-          "type" : "array",
-          "items" : {
-            "$ref" : "#/$defs/containerA"
-          },
-          "minItems" : 1
-        },
-        "containerB" : {
-          "type" : "array",
-          "items" : {
-            "$ref" : "#/$defs/containerB"
-          },
-          "minItems" : 1
-        }
-      },
-      "patternProperties" : {
-        "^(?!@xmlns)@[^:]+:schemaLocation$" : {
-          "type" : "string"
-        },
-        "^(?!@xmlns)@[^:]+:noNamespaceSchemaLocation$" : {
-          "type" : "string"
-        },
-        "^(?!@xmlns|@)(?:[^:]+:)?sameName$" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          },
-          "minItems" : 1
-        }
-      },
-      "additionalProperties" : false
+  "type" : "object",
+  "properties" : {
+    "$order" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      }
     },
+    "type" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/type"
+      },
+      "minItems" : 1
+    },
+    "groupElement1" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      },
+      "minItems" : 1
+    },
+    "groupElement2" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      },
+      "minItems" : 1
+    },
+    "containerA" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/containerA"
+      },
+      "minItems" : 1
+    },
+    "containerB" : {
+      "type" : "array",
+      "items" : {
+        "$ref" : "#/$defs/containerB"
+      },
+      "minItems" : 1
+    }
+  },
+  "patternProperties" : {
+    "^(?!@xmlns)@[^:]+:schemaLocation$" : {
+      "type" : "string"
+    },
+    "^(?!@xmlns)@[^:]+:noNamespaceSchemaLocation$" : {
+      "type" : "string"
+    },
+    "^(?!@xmlns|@)(?:[^:]+:)?sameName$" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string"
+      },
+      "minItems" : 1
+    }
+  },
+  "additionalProperties" : false,
+  "$defs" : {
     "type" : {
       "type" : "object",
       "properties" : {
@@ -97,7 +94,9 @@
           "type" : "integer"
         }
       },
-      "required" : [ "localElement" ],
+      "required" : [
+        "localElement"
+      ],
       "additionalProperties" : false
     },
     "containerB" : {
@@ -107,7 +106,9 @@
           "type" : "string"
         }
       },
-      "required" : [ "localElement" ],
+      "required" : [
+        "localElement"
+      ],
       "additionalProperties" : false
     }
   }
