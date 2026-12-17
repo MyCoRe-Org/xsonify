@@ -128,7 +128,9 @@ checked loosely or not at all:
   [Data Types](#data-types)), so a value like `" de "` only occurs in hand-written JSON. Patterns of types which
   collapse whitespace allow it around the value, as XML Schema does; enumerations and lengths don't,
 - default and fixed values of elements: an empty element with one is valid, but its empty string can fail the checks
-  of its type.
+  of its type,
+- empty arrays: the array of an optional repeatable element can be empty, as a form leaves it when its last item is
+  removed. XML to JSON never writes one; JSON to XML writes no element for it, as for a missing key.
 
 See the Javadoc of `JsonSchemaGenerator` for the details.
 

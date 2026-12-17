@@ -79,7 +79,10 @@ public class JsonSchemaGeneratorTest {
 
         JsonNode properties = schema.get("properties");
         assertEquals("array", properties.get("author").get("type").asText());
+        // a required child has at least one item, an optional one can be empty
         assertEquals(1, properties.get("author").get("minItems").asInt());
+        assertNull(def(schema, "personType").at("/properties/email/minItems").numberValue());
+        assertEquals("array", def(schema, "personType").at("/properties/email/type").asText());
         assertEquals("#/$defs/personType", properties.get("editor").get("$ref").asText());
         assertEquals("number", properties.get("@version").get("type").asText());
         // the prefix tells the elements apart, it is the one of the document
@@ -127,8 +130,15 @@ public class JsonSchemaGeneratorTest {
             {"author": [{"@id": "a1", "@kind": "person", "name": "A", "age": 42}],
              "section": [{"title": {"$": "T", "@lang": "de"}, "section": [{"title": {"$": "S"}}]}],
              "sn1:sameName": "x", "@level": 100, "@rating": 1.5, "@code": "abc", "measure": "INF"}""");
+        // an empty array of an optional child, as a form leaves it
+        assertValid(schema, """
+            {"author": [{"@id": "a1", "@kind": "person", "name": "A", "email": []}],
+             "section": [{"title": {"$": "T"}, "section": []}], "sameName": "x"}""");
+        // of a required child
         assertInvalid(schema, """
             {"author": [{"@id": "a1", "@kind": "person", "name": "A"}], "section": [], "sameName": "x"}""");
+        assertInvalid(schema, """
+            {"author": [], "section": [{"title": {"$": "T"}}], "sameName": "x"}""");
         assertInvalid(schema, """
             {"author": [{"@id": "a1", "@kind": "person", "name": "A"}], "section": [{"title": {"$": "T"}}],
              "sameName": "x", "@level": 101}""");

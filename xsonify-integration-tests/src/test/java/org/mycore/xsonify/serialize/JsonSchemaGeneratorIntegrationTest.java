@@ -114,8 +114,11 @@ public class JsonSchemaGeneratorIntegrationTest {
         // a value which isn't in the enumeration (xlink:type keeps its prefix: the element has another type attribute)
         assertInvalid(schema, json, j -> ((ObjectNode) j.get("structure").get("children").get("child").get(0))
             .put("@xlink:type", "link"));
-        // an empty array
-        assertInvalid(schema, json, j -> ((ObjectNode) j.get("structure").get("children"))
+        // an empty array of a required child (participant: minOccurs="1")
+        assertInvalid(schema, json, j -> ((ObjectNode) j.get("metadata").get("participants"))
+            .set("participant", j.arrayNode()));
+        // an empty array of an optional child is valid: json2xml writes no element for it (child: minOccurs="0")
+        assertValid(schema, json, j -> ((ObjectNode) j.get("structure").get("children"))
             .set("child", j.arrayNode()));
         // the order key of an element whose children can't change their order
         assertInvalid(schema, json, j -> j.set("$order", j.arrayNode().add("structure")));
@@ -254,6 +257,12 @@ public class JsonSchemaGeneratorIntegrationTest {
         // annotations don't change what is valid
         ObjectNode json = new Xml2JsonSerializer(xsd, settings).serialize(xml);
         assertEquals(List.of(), JsonSchemaCheck.validate(schema, json));
+    }
+
+    private static void assertValid(ObjectNode schema, ObjectNode json, Consumer<ObjectNode> change) {
+        ObjectNode changed = json.deepCopy();
+        change.accept(changed);
+        assertEquals(List.of(), JsonSchemaCheck.validate(schema, changed), changed.toString());
     }
 
     private static void assertInvalid(ObjectNode schema, ObjectNode json, Consumer<ObjectNode> change) {

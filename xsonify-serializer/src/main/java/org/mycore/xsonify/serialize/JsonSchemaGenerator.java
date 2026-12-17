@@ -71,6 +71,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *     <li>Default and fixed values of elements aren't taken into account: an empty element with one is valid, but its
  *     empty string fails an enumeration, a minimum length or a pattern of its type.</li>
  *     <li>The content of a nillable element isn't required, whether the element has {@code xsi:nil} or not.</li>
+ *     <li>The array of an optional repeatable element can be empty, although xml2json doesn't write empty arrays:
+ *     json2xml writes no element for it, as for a missing key, and a form leaves an empty array behind when its last
+ *     item is removed.</li>
  *     <li>An element declared more than once in the content model with different types is rejected by both
  *     serializers, so its key allows no value.</li>
  * </ul>
@@ -360,12 +363,13 @@ public final class JsonSchemaGenerator {
                     properties.add(JsonKey.local(style().orderKey()), order);
                 }
                 for (JsonChild child : type.getChildren()) {
-                    ObjectNode childSchema = childSchema(child);
+                    boolean childRequired = contentRequired && child.required();
+                    ObjectNode childSchema = childSchema(child, childRequired);
                     if (child.declaration() != null) {
                         annotateElement(childSchema, child.declaration());
                     }
                     properties.add(child.key(), childSchema);
-                    if (contentRequired && child.required() && child.key().fixedKey() != null) {
+                    if (childRequired && child.key().fixedKey() != null) {
                         required.add(child.key().fixedKey());
                     }
                 }
@@ -380,9 +384,13 @@ public final class JsonSchemaGenerator {
         }
 
         /**
-         * The value of a child element: single or array, of one of its declarations.
+         * The value of a child element: single or array, of one of its declarations. An array of an optional child
+         * can be empty: json2xml writes no element for it, as for a missing key, and a form leaves it behind when its
+         * last item is removed. An array of a required child has at least one item.
+         *
+         * @param required whether the child is required in the object
          */
-        private ObjectNode childSchema(JsonChild child) {
+        private ObjectNode childSchema(JsonChild child, boolean required) {
             if (child.declaration() == null) {
                 return ambiguousSchema();
             }
@@ -401,7 +409,7 @@ public final class JsonSchemaGenerator {
             ObjectNode value = anyOf(values);
             return switch (child.cardinality()) {
                 case SINGLE -> value;
-                case ARRAY -> arraySchema(value, 1);
+                case ARRAY -> arraySchema(value, required ? 1 : 0);
                 case SINGLE_OR_ARRAY -> anyOf(List.of(value, arraySchema(value, 2)));
             };
         }

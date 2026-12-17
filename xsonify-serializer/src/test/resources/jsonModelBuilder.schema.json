@@ -12,36 +12,31 @@
       "type" : "array",
       "items" : {
         "$ref" : "#/$defs/type"
-      },
-      "minItems" : 1
+      }
     },
     "groupElement1" : {
       "type" : "array",
       "items" : {
         "type" : "string"
-      },
-      "minItems" : 1
+      }
     },
     "groupElement2" : {
       "type" : "array",
       "items" : {
         "type" : "string"
-      },
-      "minItems" : 1
+      }
     },
     "containerA" : {
       "type" : "array",
       "items" : {
         "$ref" : "#/$defs/containerA"
-      },
-      "minItems" : 1
+      }
     },
     "containerB" : {
       "type" : "array",
       "items" : {
         "$ref" : "#/$defs/containerB"
-      },
-      "minItems" : 1
+      }
     }
   },
   "patternProperties" : {
@@ -55,8 +50,7 @@
       "type" : "array",
       "items" : {
         "type" : "string"
-      },
-      "minItems" : 1
+      }
     }
   },
   "additionalProperties" : false,
@@ -74,15 +68,13 @@
           "type" : "array",
           "items" : {
             "type" : "string"
-          },
-          "minItems" : 1
+          }
         },
         "typeElement2" : {
           "type" : "array",
           "items" : {
             "type" : "string"
-          },
-          "minItems" : 1
+          }
         }
       },
       "additionalProperties" : false
@@ -94,9 +86,7 @@
           "type" : "integer"
         }
       },
-      "required" : [
-        "localElement"
-      ],
+      "required" : [ "localElement" ],
       "additionalProperties" : false
     },
     "containerB" : {
@@ -106,9 +96,7 @@
           "type" : "string"
         }
       },
-      "required" : [
-        "localElement"
-      ],
+      "required" : [ "localElement" ],
       "additionalProperties" : false
     }
   }

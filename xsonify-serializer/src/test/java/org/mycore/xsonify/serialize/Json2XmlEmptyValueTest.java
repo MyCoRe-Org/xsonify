@@ -50,6 +50,17 @@ public class Json2XmlEmptyValueTest {
             { "title": "t", "note": null }"""));
     }
 
+    /**
+     * An empty array is no element, with either setting: a form leaves it when the last item is removed.
+     */
+    @Test
+    public void emptyArray() throws Exception {
+        assertEquals("<root><title>t</title></root>", json2xml(KEEP, """
+            { "title": "t", "name": [] }"""));
+        assertEquals("<root><title>t</title></root>", json2xml(OMIT, """
+            { "title": "t", "name": [] }"""));
+    }
+
     @Test
     public void optionalValues() throws Exception {
         // the required title is kept
